@@ -55,7 +55,7 @@ function loaderHarness(recovered=null){
   }},
   draftVersions:{current:{'zone:p':'old'}},savedDrafts:{current:{}},draftValues:{current:{'zone:p':{quantity:'3',note:'local'}}},dirtyDrafts:{current:{}},conflictDrafts:{current:{}},failedKeys:{current:new Set()},saveFailure:{current:false},publishDraftStatus:()=>applied.push('status'),
  };
- for(const name of ['setSelectedZoneId','setStorageFailed','setCatalogItems','setNotice','setBusy','setCountDataReady','setProgress','setQuantities','setNotes','setDraftConflicts','setDiscrepancies','setSubmittedTotals','setZeroItems','setCompletedBy','setPaperCompletedBy','setZones','setCountSession','setCountRefreshRequired','setZoneReloadRequired','setImportRevision','setPage'])scope[name]=v=>applied.push([name,v]);
+ for(const name of ['setSelectedZoneId','setStorageFailed','setCatalogItems','setNotice','setBusy','setCountDataReady','setProgress','setQuantities','setNotes','setDraftConflicts','setDiscrepancies','setSubmittedTotals','setZeroItems','setCompletedBy','setPaperCompletedBy','setZones','setCountSession','setLatestFinishedId','setCountRefreshRequired','setZoneReloadRequired','setImportRevision','setPage'])scope[name]=v=>applied.push([name,v]);
  runInNewContext(compiled,scope);
  return {scope,applied,release:async()=>{while(!releaseDrafts)await new Promise(r=>setImmediate(r));releaseDrafts();}};
 }

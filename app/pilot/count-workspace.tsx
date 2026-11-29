@@ -74,6 +74,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
   const [lastRemoved,setLastRemoved]=useState<{product_id:string;removed_at:string}|null>(null);
   const [page, setPage] = useState<CountPage>(initialPage === "start" ? "overview" : initialPage);
   const [selectedZoneId, setSelectedZoneId] = useState("");
+  const [latestFinishedId, setLatestFinishedId] = useState<string>();
   const [historySessionId,setHistorySessionId]=useState<string|undefined>(initialSessionId);
   const [addingCountItem,setAddingCountItem]=useState(false);
   const [zeroItems,setZeroItems]=useState<{product_id:string;name:string;quantity:number;unit:string}[]>([]);
@@ -322,6 +323,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       if(latestError){fail("目前無法讀取盤點進度，請重新進入。");return;}
       sessionData = latestCompleted;
     }
+    const latestFinished = !activeSession ? sessionData?.id : undefined;
     if(requestedSessionId) {
       const { data: historic,error:historicError } = await supabase.from("inventory_count_sessions").select("id,status,started_at,completed_at,snapshot,paper_required,paper_completed_at,paper_reviewed_at").eq("id",requestedSessionId).eq("store_id",nextStoreId).abortSignal(readSignal).maybeSingle();
       if(!current())return;
@@ -396,6 +398,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     setCompletedBy(loadedCompletedBy);setPaperCompletedBy(loadedPaperCompletedBy);
     setCatalogItems(Array.isArray(catalog?.data)?catalog.data as unknown as CatalogItem[]:[]);
     setZones(loadedZones);
+    setLatestFinishedId(latestFinished);
     setCountSession(sessionData as unknown as CountSession ?? null);
     setCountRefreshRequired(false);
     setZoneReloadRequired(false);
@@ -652,7 +655,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
   }
   async function saveDraft() {
     setBusy(true);
-    try{const {error}=await persistZone();if(!error)setNotice("已儲存");}
+    try{const {error}=await persistZone();if(!error)setNotice("已暫存，打烊後可回到這張盤點表核對。");}
     catch{setNotice("尚未儲存，已保留輸入。請按「重試儲存」。");}
     finally{setBusy(false);}
   }
@@ -767,6 +770,43 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       setNotice(message.includes("COUNT_DISCREPANCIES_PENDING")?"共同進度有待處理差異，請重新讀取後確認。":message.includes("COUNT_ZONES_INCOMPLETE")?"尚有區域未完成，請重新讀取共同進度。":/STORE_READ_ONLY|STORE_MANAGER_REQUIRED/.test(message)?"目前身分無法確認此門市的盤點，請由門市主管操作。":"盤點確認尚未完成，原紀錄仍保留，請重試。");
     } finally {mutationLock.current=false;setBusy(false);}
   }
+  const [reopenCompleteOpen, setReopenCompleteOpen] = useState(false);
+  async function reopenCompletedCount() {
+    if (!canManage || !countSession?.completed_at || mutationLock.current) return;
+    const { id, completed_at } = countSession;
+    mutationLock.current = true;
+    setBusy(true);
+    try {
+      const { error } = await withCountSaveTimeout(signal => supabase.rpc("reopen_pilot_count_session", {
+        p_session_id: id,
+        p_completed_at: completed_at,
+      }).abortSignal(signal));
+      if (error) throw error;
+      setReopenCompleteOpen(false);
+      setHistorySessionId(undefined);
+      const refreshed = await loadCountData(storeId, id);
+      goTo("overview");
+      setNotice(refreshed?.status === "IN_PROGRESS"
+        ? "已撤回完成，原數量與備註已保留，可繼續核對。"
+        : "撤回已送出，請重新讀取盤點進度。");
+    } catch (error) {
+      const message = (error as {message?: string})?.message ?? "";
+      setReopenCompleteOpen(false);
+      if (message.includes("COUNT_LATER_SESSION_EXISTS")) {
+        setNotice("門市已有較新的盤點，請由主管核對期初後處理。");
+      } else if (/COUNT_HAS_FOLLOW_UP|COUNT_STOCK_CHANGED|COUNT_STOCK_HISTORY_MISSING/.test(message)) {
+        setNotice("此筆盤點已有後續作業，或缺少可還原的庫存紀錄。請由主管核對後處理。");
+      } else if (/STORE_READ_ONLY|STORE_MANAGER_REQUIRED/.test(message)) {
+        setNotice("請由有權限的門市主管撤回盤點。");
+      } else {
+        setNotice("尚未確認撤回結果，請重新讀取盤點紀錄後再試。");
+      }
+    } finally {
+      mutationLock.current = false;
+      setBusy(false);
+    }
+  }
+
   async function reopenZone() {
     const completed=progress.find(item=>item.zone_id===selectedZoneId&&item.status==='COMPLETED');
     if(!countSession||countSession.status!=='IN_PROGRESS'||!completed?.completed_at||mutationLock.current)return;
@@ -809,7 +849,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       setFinishPreview(null);
       const refreshed=await loadCountData();if(!refreshed)return;
       if(["REVIEWING","CLOSED"].includes(refreshed.status||""))goTo("complete");
-      setNotice("本次盤點已送出，未填品項保留為未盤。");
+      setNotice(finishPreview.missing.length ? "本次盤點已送出，未填品項保留為未盤。" : "打烊後的盤點數量已送出。");
     } catch(error) {
       setFinishPreview(null);
       setNotice(String((error as {message?:string})?.message).includes("COUNT_CHANGED")?"共同進度有更新，請再按完成，確認最新未填品項。":"送出尚未確認，已儲存資料仍保留，請重試。");
@@ -822,6 +862,9 @@ export default function CountWorkspace({ stores, organizationId, session, initia
   const awaitingConfirmation = countSession?.status==="REVIEWING";
   const completionHeading = awaitingConfirmation?(canManage?"盤點已送出，請確認":"盤點已送出，待主管確認"):countSession?.paper_required&&!countSession.paper_completed_at?"實際盤點已完成":"本次盤點完成";
   const confirmationAction = awaitingConfirmation&&canManage&&!discrepancies.some(item=>item.status==="PENDING")?<button type="button" className="shell-primary" disabled={busy} onClick={()=>void confirmCount()}>{busy?"確認中…":"確認本次盤點"}</button>:null;
+  const reopenAction = submitted && latestFinishedId === countSession?.id && canManage && stores[0]?.access_mode !== "VIEW" && !countSession?.paper_completed_at
+    ? <button type="button" className="shell-secondary" disabled={busy} onClick={() => setReopenCompleteOpen(true)}>撤回完成</button>
+    : null;
   const activeCount = Boolean(countSession && !submitted);
   const blankPaperZones = blankCountPaperZones(zones,countSession&&["DRAFT","IN_PROGRESS"].includes(countSession.status)?countSession.snapshot?.zones??[]:undefined);
   const setupLocked = activeCount && (progress.some(p=>p.status==="COMPLETED") || Object.values(quantities).some(validCountQuantity) || Object.values(notes).some(note=>note.trim().length>0));
@@ -928,6 +971,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       {busy && !zones.length && <p role="status">正在讀取盤點…</p>}
       {(!historySessionId||activeCount)&&<div className="shell-section-head count-paper-overview-head"><h2>本次盤點</h2><CountBlankPaper storeName={stores[0].name} zones={blankPaperZones} disabled={busy||!countDataReady||countRefreshRequired||zoneReloadRequired}/></div>}
       {activeCount && <>
+        <p className="shell-note">可先填寫並暫存，打烊後核對最終數量再完成。</p>
         <section className="shell-section"><div className="shell-section-head"><h2>區域進度</h2><span>已填 {activeZones.reduce((sum,zone)=>sum+filledCount(zone),0)} / {activeZones.reduce((sum,zone)=>sum+zone.zone_products.length,0)} 項</span></div>
           <div className="shell-card zone-progress-list">{activeZones.map((zone, index) => {
             const done = progress.some(item => item.zone_id === zone.id && item.status === "COMPLETED");
@@ -935,7 +979,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
             return <button key={zone.id} className={`zone-progress-row is-${done ? "complete" : filled ? "active" : "pending"}`} disabled={busy} onClick={() => { setSelectedZoneId(zone.id); goTo(done ? "zone-details" : "entry"); }}>
               <span className="zone-marker">{done ? <Check size={18} /> : index + 1}</span>
               <span className="zone-info"><strong>{zone.name}</strong><small>{zone.zone_products.length} 項{!done && filled > 0 ? `・已填 ${filled} 項` : ""}</small></span>
-              <span className="zone-state">{done ? "已送出" : filled===zone.zone_products.length&&filled>0 ? "已填齊" : filled ? "進行中" : "未填"}</span>
+              <span className="zone-state">{done ? "已送出" : filled===zone.zone_products.length&&filled>0 ? "待確認" : filled ? "進行中" : "未填"}</span>
             </button>;
           })}</div>
           <button type="button" className="text-button count-zone-add" disabled={busy} onClick={()=>void openZonePicker()}><Plus size={18}/>新增區域{canImport?"／修改名稱":""}</button>
@@ -946,6 +990,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
         <section className="completion-state compact"><span><Check /></span><h2>{completionHeading}</h2><p>{submittedTotals.zones} 個區域・{submittedTotals.products} 項已保存</p><p>{displayTime(countSession?.completed_at||null)}<br/>{awaitingConfirmation?"最後送出者":"完成者"}：{completedBy||"已保存"}</p></section>
         <div className="shell-button-stack">
           {confirmationAction}
+          {reopenAction}
           {countSession?.paper_required&&<button className="shell-primary" onClick={()=>goTo("paper")}>{countSession.paper_completed_at?"查看紙本謄寫表":"開啟紙本謄寫表"}</button>}
           <button className="shell-secondary" onClick={()=>goTo("details")}>查看結果</button>
           {!simpleField&&!countSession?.paper_required&&<CountDetails key={importRevision} sessionId={countSession!.id} management={canViewFullDetails} outputOnly/>}
@@ -1002,13 +1047,21 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       <div className="count-entry-actions">
         {countRefreshRequired&&<button type="button" className="shell-secondary" disabled={busy} onClick={()=>void loadCountData()}>重新讀取共同進度</button>}
         <p role="status">{fieldOperation.error||notice || "數量與備註自動儲存"}{lastRemoved&&<button type="button" className="text-button" disabled={busy||fieldOperation.busy} onClick={()=>void undoFieldRemoval()}>復原</button>}<small>已填 {filledCount(selectedZone)} / {selectedZone.zone_products.length} 項</small></p>{hasSaveFailure&&<><button className="text-button" disabled={busy || Boolean(editingProductId)} onClick={()=>void compareDraftConflicts()}>比較共同進度</button></>}
-        <div>{hasSaveFailure&&<button className="shell-secondary" onClick={() => saveDraft()} disabled={busy}>重試儲存</button>}<button className="shell-primary" onClick={() => void prepareFinish()} disabled={busy || countRefreshRequired || Boolean(editingProductId)||(!selectedZone.zone_products.length&&!countSession?.snapshot.removed_zones?.some(x=>x.zone_id===selectedZone.id))}>{busy ? "儲存中…" : "完成本次盤點"}</button></div>
+        <div><button className="shell-secondary" onClick={() => void saveDraft()} disabled={busy || countRefreshRequired || Boolean(editingProductId)}>{hasSaveFailure ? "重試儲存" : "暫存"}</button><button className="shell-primary" onClick={() => void prepareFinish()} disabled={busy || countRefreshRequired || Boolean(editingProductId)||(!selectedZone.zone_products.length&&!countSession?.snapshot.removed_zones?.some(x=>x.zone_id===selectedZone.id))}>{busy ? "儲存中…" : "完成本次盤點"}</button></div>
       </div>
     </>}
     {finishPreview&&<div className="modal-backdrop"><section className="shell-card count-product-dialog" role="dialog" aria-modal="true" aria-labelledby="count-finish-title">
-      <header><h2 id="count-finish-title">{finishPreview.missing.length?`還有 ${finishPreview.missing.length} 項未填`:"完成本次盤點？"}</h2><button type="button" className="text-button" autoFocus disabled={busy} onClick={()=>setFinishPreview(null)} aria-label="返回盤點">×</button></header>
-      {finishPreview.missing.length>0?<><div className="count-unobserved-list">{finishPreview.missing.map(item=><div key={`${item.zone_id}:${item.product_id}`}><span><strong>{item.name}</strong><small>{item.zone}</small></span><span>未盤</span></div>)}</div><p>略過的品項保留為未盤，不當成 0。該品項庫存不更新，後勤會看見未盤標記。</p></>:<p>各區數量已儲存，送出本次盤點。</p>}
-      <div className="shell-button-stack"><button type="button" className="shell-primary" disabled={busy} onClick={()=>void finishCount()}>{busy?"送出中…":finishPreview.missing.length?"略過未填並完成":"完成本次盤點"}</button><button type="button" className="shell-secondary" disabled={busy} onClick={()=>setFinishPreview(null)}>返回補填</button></div>
+      <header><h2 id="count-finish-title">{finishPreview.missing.length?`還有 ${finishPreview.missing.length} 項未填` : "確認完成盤點？"}</h2><button type="button" className="text-button" autoFocus disabled={busy} onClick={()=>setFinishPreview(null)} aria-label="返回盤點">×</button></header>
+      {finishPreview.missing.length>0?<><div className="count-unobserved-list">{finishPreview.missing.map(item=><div key={`${item.zone_id}:${item.product_id}`}><span><strong>{item.name}</strong><small>{item.zone}</small></span><span>未盤</span></div>)}</div><p>略過的品項保留為未盤，不當成 0。該品項庫存不更新，後勤會看見未盤標記。</p></>:<p>請確認已核對打烊後的最終數量。送出後，這筆盤數會作為下次盤點的期初。</p>}
+      <div className="shell-button-stack"><button type="button" className="shell-primary" disabled={busy} onClick={()=>void finishCount()}>{busy?"送出中…":finishPreview.missing.length?"略過未填並完成":"確認完成"}</button><button type="button" className="shell-secondary" disabled={busy} onClick={()=>setFinishPreview(null)}>{finishPreview.missing.length ? "返回補填" : "返回核對"}</button></div>
+    </section></div>}
+    {reopenCompleteOpen && <div className="modal-backdrop"><section className="shell-card count-product-dialog" role="dialog" aria-modal="true" aria-labelledby="count-reopen-title">
+      <header><h2 id="count-reopen-title">撤回完成？</h2></header>
+      <p>已填的數量和備註會保留，可接著核對。下次盤點的期初會回到上一筆有效盤點。</p>
+      <div className="shell-button-stack">
+        <button type="button" className="shell-secondary" autoFocus disabled={busy} onClick={() => setReopenCompleteOpen(false)}>取消</button>
+        <button type="button" className="shell-primary" disabled={busy} onClick={() => void reopenCompletedCount()}>{busy ? "處理中…" : "撤回完成"}</button>
+      </div>
     </section></div>}
     {batchAssignOpen&&selectedZone&&unclassifiedZone&&<div className="count-zone-backdrop"><section className="shell-card count-batch-zone-dialog" role="dialog" aria-modal="true" aria-labelledby="batch-zone-title">
       <header><div><h2 id="batch-zone-title">加入到「{selectedZone.name}」</h2><p>從未分類品項一次勾選多筆。</p></div><button type="button" className="text-button" disabled={busy} onClick={()=>{setBatchAssignOpen(false);setBatchAssignIds([]);}}>關閉</button></header>
@@ -1024,6 +1077,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
 <section className="completion-state"><span><Check /></span><h1>{completionHeading}</h1><p>{submittedTotals.zones} 個區域・{submittedTotals.products} 項已保存</p><p>{displayTime(countSession?.completed_at||null)}<br/>{awaitingConfirmation?"最後送出者":"完成者"}：{completedBy}</p></section>
 <div className="shell-button-stack">
   {confirmationAction}
+          {reopenAction}
   {countSession?.paper_required&&<button className="shell-primary" onClick={()=>goTo("paper")}>{countSession.paper_completed_at?"查看紙本謄寫表":"開啟紙本謄寫表"}</button>}
   <button className="shell-secondary" onClick={()=>goTo("details")}>查看結果</button>
   {!simpleField&&!countSession?.paper_required&&<CountDetails key={importRevision} sessionId={countSession!.id} management={canViewFullDetails} outputOnly/>}
@@ -1052,6 +1106,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     {canViewFullDetails && page === "source" && <ImportHistory key={`${storeId}:${importRevision}`} storeId={storeId} refreshKey={importRevision} removable={canImport} storeName={stores[0]?.name} onRemoved={async()=>{await loadCountData();}} />}
     {page === "details" && submitted && <>
       {awaitingConfirmation&&<section className="shell-card completion-card"><strong>{completionHeading}</strong><div className="shell-button-stack">{confirmationAction}{canViewFullDetails&&discrepancies.some(item=>item.status==="PENDING")&&<button type="button" className="shell-secondary" disabled={busy} onClick={()=>goTo("review")}>查看盤點差異</button>}</div></section>}
+      {reopenAction}
       <CountDetails key={importRevision} sessionId={countSession!.id} management={canViewFullDetails} />
     </>}
     {canViewFullDetails && page === "history" && <CountHistory storeId={storeId} management onOpen={id=>void openHistory(id)}/>}

@@ -138,11 +138,11 @@ function completionHtml(status, options = {}) {
     displayTime: value => value ?? '', Check: () => null,
     CountDetails: ({ outputOnly }) => React.createElement('span', { 'data-output-only': String(Boolean(outputOnly)) }, '明細輸出'),
     canViewFullDetails: false, canManage: false, initialSessionId: undefined, historySessionId: undefined,
-    discrepancies: [], businessType: 'SINGLE_RESTAURANT', busy: false,
+    discrepancies: [], stores: [], latestFinishedId: undefined, setReopenCompleteOpen: () => {}, businessType: 'SINGLE_RESTAURANT', busy: false,
     goTo: () => {}, startCount: () => {}, onBack: () => {}, returnLabel: '返回首頁', ...options.scope,
   };
   const expression=context.page==='details'?detailsExpressions[0]:completionExpressions[0];
-  const code = ['submitted','awaitingConfirmation','completionHeading','confirmationAction'].map(name=>`globalThis.${name} = (${initializer(name)});`).join('\n')+`globalThis.result = (${expression});`;
+  const code = ['submitted','awaitingConfirmation','completionHeading','confirmationAction','reopenAction'].map(name=>`globalThis.${name} = (${initializer(name)});`).join('\n')+`globalThis.result = (${expression});`;
   runInNewContext(compile(code), context, { timeout: 1000 });
   return renderToStaticMarkup(context.result);
 }
@@ -235,4 +235,14 @@ test('field completion keeps the result and exit without administrative output c
  const html=completionHtml('CLOSED',{scope:{simpleField:true,canViewFullDetails:true,canManage:true}});
  assert.match(html,/查看結果/);assert.match(html,/返回首頁/);
  assert.doesNotMatch(html,/明細輸出|查看盤點差異/);
+});
+
+test('only a manager can reopen the latest eligible completion', () => {
+  const scope = { canManage: true, latestFinishedId: 'session-a', stores: [{ access_mode: 'EDIT' }] };
+  for (const status of ['REVIEWING', 'CLOSED']) {
+    assert.match(completionHtml(status, { scope }), /撤回完成/);
+    assert.doesNotMatch(completionHtml(status, { scope: { ...scope, canManage: false } }), /撤回完成/);
+    assert.doesNotMatch(completionHtml(status, { scope: { ...scope, latestFinishedId: 'newer-session' } }), /撤回完成/);
+    assert.doesNotMatch(completionHtml(status, { scope: { ...scope, stores: [{ access_mode: 'VIEW' }] } }), /撤回完成/);
+  }
 });
