@@ -32,6 +32,7 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
  const drinkMapping=(row:PriceIngredient)=>pos.rows.find(entry=>entry.target_id===(row.canonical_ingredient_id||row.id));
  const [tab,setTab]=useState('common'),[search,setSearch]=useState(''),[page,setPage]=useState(0);
  const [openBundle,setOpenBundle]=useState('');
+ const [priceType,setPriceType]=useState<'食材'|'酒水'>('食材');
  const [category,setCategory]=useState(''),[supplier,setSupplier]=useState(''),[selected,setSelected]=useState<string[]>([]);
  const [supplierFilter,setSupplierFilter]=useState<SupplierCategory>('');
  const [edits,setEdits]=useState<Record<string,PriceSheetEdit>>({}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
@@ -88,6 +89,7 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
   if(!target){setTab('all');setPage(0);setCategory('');setSupplier('');setSupplierFilter('');setSearch('');}
   const key=target?.id||`new:${crypto.randomUUID()}`;
   const draft=priceEdit(target);
+  if(!target&&backoffice)draft.category=priceType;
   if(offer)draft.supplier_id=offer.supplier.key.slice(3);
   updateEdits({...edits,[key]:{
    row:target,draft,initialDraft:draft,requestId:crypto.randomUUID(),single:!!target,supplierKey:offer?.supplier.key,
@@ -124,6 +126,8 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
  const displayCategory=(row:PriceIngredient,offer?:SupplierPriceRow)=>stockCategory(
   baselineCategory(offer?.reference||row),countInfo(row)?.zones,offer?.receipt?.name||row.name,
  );
+ const matchesPriceType=(row:PriceIngredient,offer?:SupplierPriceRow)=>
+  !backoffice||(baselineCategory(offer?.reference||row)==='酒水')===(priceType==='酒水');
  const query=search.trim().normalize('NFKC').toLowerCase();
  const searchable=(value?:string)=>!!value&&value.normalize('NFKC').toLowerCase().includes(query);
  // Search spans suppliers. Browsing without a search follows the selected supplier.
@@ -135,11 +139,11 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
  const scopedGroups=pendingTab?[]:groups.filter(group=>{
   if(!desktopFilters&&category&&!group.rows.some(row=>baselineCategory(row)===category))return false;
   const offers=supplierIndex.get(group.key)||[];
-  const matches=offers.filter(offer=>matchesTab(group,offer));
+  const matches=offers.filter(offer=>matchesPriceType(group.rows[0],offer)&&matchesTab(group,offer));
   scopedOffers.set(group.key,matches);
-  return offers.length>0?matches.length>0:matchesTab(group);
+  return offers.length>0?matches.length>0:matchesPriceType(group.rows[0])&&matchesTab(group);
  });
- const pendingRows=pending.filter(item=>!query||priceSearch(item.row,query,false)||searchable(item.original)||searchable(item.source.source));
+ const pendingRows=pending.filter(item=>matchesPriceType(item.row)&&(!query||priceSearch(item.row,query,false)||searchable(item.original)||searchable(item.source.source)));
  const supplierCounts=new Map<string,{supplier:SupplierPriceRow['supplier'];count:number}>();
  for(const group of scopedGroups){
   for(const {supplier} of scopedOffers.get(group.key)||[]){
@@ -185,7 +189,7 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
  const filteredGroups=[...new Map(pricedRows.map(({group})=>[group.key,group])).values()];
  const selectedSupplier=supplierCounts.get(supplier)?.supplier;
  const removed=states.filter(s=>s.stopped);
- const removedRows=removed.filter(s=>{const r=data.ingredients.find(r=>r.id===s.ingredient_id);return r&&(!category||baselineCategory(r)===category)&&(!selectedSupplier||s.supplier_name===selectedSupplier.name)&&(priceSearch(r,search)||`${s.reason} ${s.note} ${s.supplier_name}`.includes(search));});
+ const removedRows=removed.filter(s=>{const r=data.ingredients.find(r=>r.id===s.ingredient_id);return r&&matchesPriceType(r)&&(!category||baselineCategory(r)===category)&&(!selectedSupplier||s.supplier_name===selectedSupplier.name)&&(priceSearch(r,search)||`${s.reason} ${s.note} ${s.supplier_name}`.includes(search));});
  const selectedRows=pricedRows.filter(({row,offer})=>selected.includes(selectionKey(row,offer)));
  const selectedGroups=[...new Map(selectedRows.map(({group})=>[group.key,group])).values()];
  const editableRows=(selectedRows.length?selectedRows:pricedRows).filter(({offer})=>!offer||offer.editReference);
@@ -543,6 +547,11 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
  const supplierDetailPrice=supplierDetail?supplierSheetPurchase(supplierDetail.offer):null;
  const selectPage=<input type="checkbox" aria-label="選取本頁食材" checked={visible.length>0&&visible.every(key=>selected.includes(key))} onChange={e=>setSelected(e.target.checked?[...new Set([...selected,...visible])]:selected.filter(key=>!visible.includes(key)))}/>;
  const content=<section className={desktopReading?"ingredient-price-sheet ingredient-baseline price-backoffice":"ingredient-price-sheet ingredient-baseline"} aria-label="食材價格">
+ {backoffice&&<nav className="price-sheet-tabs" aria-label="價格表品項類型">
+  {(['食材','酒水'] as const).map(type=><button key={type} type="button" disabled={busy||!!editCount} aria-pressed={priceType===type} onClick={()=>{
+   setPriceType(type);setCategory('');setSupplierFilter('');switchTab(tab);
+  }}>{type}</button>)}
+ </nav>}
  <div className="price-baseline-filters price-directory-search">
   <input type="search" aria-label="搜尋編碼、食材、別名、供應商" placeholder={desktopReading?"搜尋品名、別名或品號":"搜尋品項、編碼或供應商"} value={search} onChange={e=>{setSearch(e.target.value);setPage(0);setSelected([]);}}/>
   {desktopFilters&&<label className="price-backoffice-supplier">供應商
@@ -566,7 +575,7 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
     </>}
     {canExportList&&<button type="button" disabled={!loaded||failed||busy||tab!=='removed'&&!filteredGroups.length} onClick={()=>void exportRows()}>匯出</button>}
    </RecipeRowMenu>}
-   {canEditList&&<><button type="button" className="price-add" disabled={!canWrite} onClick={()=>edit()}>新增食材</button><input ref={input} hidden type="file" multiple accept=".xlsx,.xls,.csv" onChange={e=>void importFiles(e.target.files)}/></>}
+   {canEditList&&<><button type="button" className="price-add" disabled={!canWrite} onClick={()=>edit()}>{backoffice?'新增品項':'新增食材'}</button><input ref={input} hidden type="file" multiple accept=".xlsx,.xls,.csv" onChange={e=>void importFiles(e.target.files)}/></>}
   </div>
  </div>
  {tab==='removed'&&<p>已停用紀錄 <button onClick={()=>switchTab('common')}>返回食材表</button></p>}
@@ -644,7 +653,7 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
   :data.can_price&&<button type="button" disabled={!canWrite} onClick={()=>edit(row,offer)}>編輯食材</button>;
  const rowMenu=<RecipeRowMenu label={`${name} 的操作`}>
   {desktopReading&&directAction}
-  {desktopReading&&!useSupplierDetail&&data.can_price&&<button type="button" disabled={!canWrite||!!editCount} onClick={()=>void deleteMistake(row,group,offer)}>刪除誤建項</button>}
+
   {!useSupplierDetail&&<button type="button" aria-haspopup="dialog" onClick={event=>openDetails(row,event.currentTarget,offer)}>明細</button>}
   {!useSupplierDetail&&data.can_price&&<button type="button" aria-haspopup="dialog" disabled={!canWrite||!!editCount} onClick={()=>classify([group],!sheetHistory(group))}>{sheetHistory(group)?'恢復常用':'移至歷史食材'}</button>}
   {posStoreId&&baselineCategory(row)==='酒水'&&data.can_price&&<button type="button" aria-haspopup="dialog"
@@ -669,7 +678,7 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
      :<><strong title={sourceNote||undefined}>{amount}{display?.purchase&&'／'+display.purchase.unit}</strong>{label&&<small className="price-package price-directory-price-basis">{label==='已確認建檔進貨'?priceDate:label}</small>}</>}
     {folded&&variantNames.length>0&&<small className="stock-count-alias">其他計價紀錄待核對</small>}
    </td>
-   <td>{folded?<RecipeRowMenu label={name+' 的操作'}><button type="button" onClick={toggleBundle}>核對品項</button>{data.can_price&&<button type="button" onClick={toggleBundle}>選擇重複項合併</button>}</RecipeRowMenu>:rowMenu}</td>
+   <td>{folded?<RecipeRowMenu label={name+' 的操作'}><button type="button" onClick={toggleBundle}>核對品項</button>{data.can_price&&<button type="button" onClick={toggleBundle}>選擇重複項合併</button>}</RecipeRowMenu>:<div className="ingredient-row-actions">{rowMenu}{!useSupplierDetail&&data.can_price&&<button type="button" className="text-red-700" aria-label={`刪除誤建項 ${name}`} disabled={!canWrite||!!editCount} onClick={()=>void deleteMistake(row,group,offer)}>刪除誤建項</button>}</div>}</td>
   </tr>
  </Fragment>;
  return <Fragment key={offer?`${row.id}:${offer.supplier.key}`:row.id}><tr className="ingredient-baseline-row">
