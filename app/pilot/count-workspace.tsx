@@ -418,23 +418,18 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     return {progress:loadedProgress,status:sessionData?.status};
   }
 
-  const [firstQuantity,setFirstQuantity]=useState<{zone:string;product:string;value:string;request:string}|null>(null);
-  async function saveFirstQuantity(zone:string, product:string, value:string) {
-    if(!value || mutationLock.current || !firstQuantity || !validCountQuantity(value))return;
+  async function openNewCountZone(zoneId:string) {
+    if(mutationLock.current)return;
     mutationLock.current=true;
     setBusy(true);
     try {
-      const started=await supabase.rpc("start_pilot_count",{p_store_id:storeId,p_selection:null});
-      if(started.error||!started.data)throw new Error("start");
-      const saved=await withCountSaveTimeout(signal=>supabase.rpc("save_pilot_count_drafts_v2",{
-        p_session_id:started.data,p_request_id:firstQuantity.request,
-        p_entries:[{zone_id:zone,product_id:product,quantity:Number(value),note:null,expected_updated_at:null}]
-      }).abortSignal(signal));
-      if(saved.error||!Array.isArray(saved.data)||saved.data.length!==1)throw new Error("save");
-      setFirstQuantity(null);
+      const result=await supabase.rpc("start_pilot_count",{p_store_id:storeId,p_selection:null});
+      if(result.error)throw result.error;
       const refreshed=await loadCountData(storeId,"");
-      if(refreshed?.status==="IN_PROGRESS"){setSelectedZoneId(zone);goTo("entry");}
-    }catch{setNotice("第一筆數量尚未確認儲存，可重試，或重新讀取共同進度。");}
+      if(!refreshed||!["IN_PROGRESS","DRAFT"].includes(refreshed.status||""))throw new Error("COUNT_NOT_READY");
+      setSelectedZoneId(zoneId);
+      goTo(refreshed.progress.some(row=>row.zone_id===zoneId&&row.status==="COMPLETED")?"zone-details":"entry");
+    }catch{setNotice("未能開啟這個區域，請重試。");}
     finally{mutationLock.current=false;setBusy(false);}
   }
   async function startCount(selection?: {zone_id:string;product_id:string}[]) {
@@ -456,7 +451,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
         const focused=root?.contains(document.activeElement)&&document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');
         const editingForm=root?.querySelector('.product-basic-form,[role="dialog"],input[type="checkbox"]:checked');
         const filledForm=Array.from(root?.querySelectorAll<HTMLFormElement>('form')??[]).some(form=>Array.from(form.querySelectorAll<HTMLInputElement>('input,textarea')).some(input=>Boolean(input.value)));
-        return !firstQuantity&&!busy&&!mutationLock.current&&!pendingSaves.current&&!Object.keys(dirtyDrafts.current).length&&!saveFailure.current&&!editingProductId&&!zonePicker&&!batchAssignOpen&&!addingCountItem&&!stockOpen&&!expiryOpen&&!resetOpen&&!countRefreshRequired&&!focused&&!editingForm&&!filledForm&&!["setup","zone-edit","scope","review","import","history"].includes(page);
+        return !busy&&!mutationLock.current&&!pendingSaves.current&&!Object.keys(dirtyDrafts.current).length&&!saveFailure.current&&!editingProductId&&!zonePicker&&!batchAssignOpen&&!addingCountItem&&!stockOpen&&!expiryOpen&&!resetOpen&&!countRefreshRequired&&!focused&&!editingForm&&!filledForm&&!["setup","zone-edit","scope","review","import","history"].includes(page);
       },
       refresh:async()=>{
         const version=interactionVersion.current,generation=syncGeneration.current;
@@ -900,9 +895,11 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       : row) })));
   }
   const availableZones=zones.filter(zone=>zone.zone_products.length);
-  const blankZone=availableZones.find(zone=>zone.id===selectedZoneId)||availableZones[0];
-  const editable=stores[0]?.access_mode!=="VIEW" && (businessType==="SINGLE_RESTAURANT" || canManage);
+  const showNewZones = simpleField && !activeCount && countDataReady && availableZones.length>0;
   const activeZones = liveZones.filter(zone => zone.zone_products.length > 0 || countSession?.snapshot.removed_zones?.some(x=>x.zone_id===zone.id));
+  const overviewZones=activeCount?activeZones:availableZones;
+  const editable=stores[0]?.access_mode!=="VIEW" && (businessType==="SINGLE_RESTAURANT" || canManage);
+
   const heading = page === "entry" ? "盤點"
      : page === "management" ? "盤點設定"
     : page === "scope" ? "設定本次盤點品項"
@@ -1000,29 +997,22 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       {!historySessionId&&<ReceiptCountCandidatesNotice key={storeId} storeId={storeId} onAdded={()=>void loadCountData()}/>}
       {busy && !zones.length && <p role="status">正在讀取盤點…</p>}
       {(!historySessionId||activeCount)&&<div className="shell-section-head count-paper-overview-head"><h2>本次盤點</h2><CountBlankPaper storeName={stores[0].name} zones={blankPaperZones} disabled={busy||!countDataReady||countRefreshRequired||zoneReloadRequired}/></div>}
-      {activeCount && <>
+      {(activeCount||showNewZones) && <>
         <p className="shell-note">可先填寫並暫存，打烊後核對最終數量再完成。</p>
-        <section className="shell-section"><div className="shell-section-head"><h2>區域進度</h2><span>已填 {activeZones.reduce((sum,zone)=>sum+filledCount(zone),0)} / {activeZones.reduce((sum,zone)=>sum+zone.zone_products.length,0)} 項</span></div>
-          <div className="shell-card zone-progress-list">{activeZones.map((zone, index) => {
-            const done = progress.some(item => item.zone_id === zone.id && item.status === "COMPLETED");
-            const filled = filledCount(zone);
-            return <button key={zone.id} className={`zone-progress-row is-${done ? "complete" : filled ? "active" : "pending"}`} disabled={busy} onClick={() => { setSelectedZoneId(zone.id); goTo(done ? "zone-details" : "entry"); }}>
+        <section className="shell-section"><div className="shell-section-head"><h2>區域進度</h2><span>已填 {activeCount?overviewZones.reduce((sum,zone)=>sum+filledCount(zone),0):0} / {overviewZones.reduce((sum,zone)=>sum+zone.zone_products.length,0)} 項</span></div>
+          <div className="shell-card zone-progress-list">{overviewZones.map((zone, index) => {
+            const done = activeCount && progress.some(item => item.zone_id === zone.id && item.status === "COMPLETED");
+            const filled = activeCount?filledCount(zone):0;
+            return <button key={zone.id} className={`zone-progress-row is-${done ? "complete" : filled ? "active" : "pending"}`} disabled={busy||(!activeCount&&!editable)} onClick={() => { if(!activeCount){void openNewCountZone(zone.id);return;} setSelectedZoneId(zone.id); goTo(done ? "zone-details" : "entry"); }}>
               <span className="zone-marker">{done ? <Check size={18} /> : index + 1}</span>
               <span className="zone-info"><strong>{zone.name}</strong><small>{zone.zone_products.length} 項{!done && filled > 0 ? `・已填 ${filled} 項` : ""}</small></span>
               <span className="zone-state">{done ? "已送出" : filled===zone.zone_products.length&&filled>0 ? "待確認" : filled ? "進行中" : "未填"}</span>
             </button>;
           })}</div>
-          <button type="button" className="text-button count-zone-add" disabled={busy} onClick={()=>void openZonePicker()}><Plus size={18}/>新增區域{canImport?"／修改名稱":""}</button>
+          {activeCount&&<button type="button" className="text-button count-zone-add" disabled={busy} onClick={()=>void openZonePicker()}><Plus size={18}/>新增區域{canImport?"／修改名稱":""}</button>}
         </section>
       </>}
       {activeCount&&<button type="button" className="shell-primary" disabled={busy||countRefreshRequired} onClick={()=>void prepareFinish()}>完成本次盤點</button>}
-      {simpleField && !activeCount && countDataReady && blankZone && <section className="shell-section"><select aria-label="儲物區域" value={blankZone.id} disabled={busy||Boolean(firstQuantity?.value)} onChange={event=>setSelectedZoneId(event.target.value)}>{availableZones.map(z=><option key={z.id} value={z.id}>{z.name}</option>)}</select>
-          {!editable&&<p className="shell-note">目前僅供查看。</p>}
-          {blankZone.zone_products.map(row=><label key={row.product_id} className="shell-list-row"><strong>{productOf(row)?.identity?.count_name||productOf(row)?.name}</strong>
-            <span><input aria-label={productOf(row)?.name} style={{width:"5em"}} inputMode="decimal" disabled={!editable||busy||Boolean(firstQuantity?.value&&firstQuantity.product!==row.product_id)} value={firstQuantity?.product===row.product_id?firstQuantity.value:""} onChange={event=>setFirstQuantity(event.target.value?{zone:blankZone.id,product:row.product_id,value:event.target.value,request:crypto.randomUUID()}:null)} onKeyDown={event=>{if(event.key==="Enter")event.currentTarget.blur();}} onBlur={event=>void saveFirstQuantity(blankZone.id,row.product_id,event.target.value)}/> {row.count_unit}</span></label>)}
-          {firstQuantity?.value&&!validCountQuantity(firstQuantity.value)&&<p role="status">請輸入 0 或正數。</p>}
-        </section>}
-
       {submitted && !simpleField && <>
         <section className="completion-state compact"><span><Check /></span><h2>{completionHeading}</h2><p>{submittedTotals.zones} 個區域・{submittedTotals.products} 項已保存</p><p>{displayTime(countSession?.completed_at||null)}<br/>{awaitingConfirmation?"最後送出者":"完成者"}：{completedBy||"已保存"}</p></section>
         <div className="shell-button-stack">
