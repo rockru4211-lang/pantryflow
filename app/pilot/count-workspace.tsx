@@ -74,6 +74,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
   const [lastRemoved,setLastRemoved]=useState<{product_id:string;removed_at:string}|null>(null);
   const [page, setPage] = useState<CountPage>(initialPage === "start" ? "overview" : initialPage);
   const [selectedZoneId, setSelectedZoneId] = useState("");
+  const [pendingPrevious, setPendingPrevious] = useState<{id:string;date:string} | null>(null);
   const [latestFinishedId, setLatestFinishedId] = useState<string>();
   const [historySessionId,setHistorySessionId]=useState<string|undefined>(initialSessionId);
   const [addingCountItem,setAddingCountItem]=useState(false);
@@ -242,6 +243,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     if(!await leaveEntry()) return;
     if(historySessionId&&page==="details"){setHistorySessionId(undefined);goTo("history");return;}
     if(page==="overview"||(page===initialPage&&["import","setup","management","catalog"].includes(page))) { onBack(); return; }
+    if(page==="history"){setHistorySessionId(undefined);await loadCountData(storeId,"");goTo("overview");return;}
     if(page==="entry") { await loadCountData(); goTo("overview"); }
     else goTo(page==="paper-complete"?"paper":page==="zone-edit"?"setup":page==="paper"?"complete":page==="details"?"overview":["import","setup","catalog","source","scope"].includes(page)?"management":"overview");
   }
@@ -310,7 +312,8 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     if (!current()) return;
     if(sessionError){fail('目前無法讀取盤點進度，請重新進入。');return;}
     let sessionData = activeSession;
-    if (!sessionData) {
+    let pending:typeof pendingPrevious=null;
+    if (!sessionData || simpleField) {
       const { data: latestCompleted, error:latestError } = await supabase
         .from("inventory_count_sessions")
         .select("id,status,started_at,completed_at,snapshot,paper_required,paper_completed_at,paper_reviewed_at")
@@ -321,7 +324,10 @@ export default function CountWorkspace({ stores, organizationId, session, initia
         .abortSignal(readSignal).maybeSingle();
       if (!current()) return;
       if(latestError){fail("目前無法讀取盤點進度，請重新進入。");return;}
-      sessionData = latestCompleted;
+      if(latestCompleted?.status==="REVIEWING" && latestCompleted.completed_at) {
+        pending={id:latestCompleted.id,date:new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit"}).format(new Date(latestCompleted.completed_at))};
+      }
+      sessionData ??= latestCompleted;
     }
     const latestFinished = !activeSession ? sessionData?.id : undefined;
     if(requestedSessionId) {
@@ -399,6 +405,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     setCatalogItems(Array.isArray(catalog?.data)?catalog.data as unknown as CatalogItem[]:[]);
     setZones(loadedZones);
     setLatestFinishedId(latestFinished);
+    setPendingPrevious(pending);
     setCountSession(sessionData as unknown as CountSession ?? null);
     setCountRefreshRequired(false);
     setZoneReloadRequired(false);
@@ -411,6 +418,25 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     return {progress:loadedProgress,status:sessionData?.status};
   }
 
+  const [firstQuantity,setFirstQuantity]=useState<{zone:string;product:string;value:string;request:string}|null>(null);
+  async function saveFirstQuantity(zone:string, product:string, value:string) {
+    if(!value || mutationLock.current || !firstQuantity || !validCountQuantity(value))return;
+    mutationLock.current=true;
+    setBusy(true);
+    try {
+      const started=await supabase.rpc("start_pilot_count",{p_store_id:storeId,p_selection:null});
+      if(started.error||!started.data)throw new Error("start");
+      const saved=await withCountSaveTimeout(signal=>supabase.rpc("save_pilot_count_drafts_v2",{
+        p_session_id:started.data,p_request_id:firstQuantity.request,
+        p_entries:[{zone_id:zone,product_id:product,quantity:Number(value),note:null,expected_updated_at:null}]
+      }).abortSignal(signal));
+      if(saved.error||!Array.isArray(saved.data)||saved.data.length!==1)throw new Error("save");
+      setFirstQuantity(null);
+      const refreshed=await loadCountData(storeId,"");
+      if(refreshed?.status==="IN_PROGRESS"){setSelectedZoneId(zone);goTo("entry");}
+    }catch{setNotice("第一筆數量尚未確認儲存，可重試，或重新讀取共同進度。");}
+    finally{mutationLock.current=false;setBusy(false);}
+  }
   async function startCount(selection?: {zone_id:string;product_id:string}[]) {
     setBusy(true);
     const { error } = await supabase.rpc("start_pilot_count", { p_store_id: storeId, p_selection: selection as unknown as Json ?? null });
@@ -430,7 +456,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
         const focused=root?.contains(document.activeElement)&&document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');
         const editingForm=root?.querySelector('.product-basic-form,[role="dialog"],input[type="checkbox"]:checked');
         const filledForm=Array.from(root?.querySelectorAll<HTMLFormElement>('form')??[]).some(form=>Array.from(form.querySelectorAll<HTMLInputElement>('input,textarea')).some(input=>Boolean(input.value)));
-        return !busy&&!mutationLock.current&&!pendingSaves.current&&!Object.keys(dirtyDrafts.current).length&&!saveFailure.current&&!editingProductId&&!zonePicker&&!batchAssignOpen&&!addingCountItem&&!stockOpen&&!expiryOpen&&!resetOpen&&!countRefreshRequired&&!focused&&!editingForm&&!filledForm&&!["setup","zone-edit","scope","review","import","history"].includes(page);
+        return !firstQuantity&&!busy&&!mutationLock.current&&!pendingSaves.current&&!Object.keys(dirtyDrafts.current).length&&!saveFailure.current&&!editingProductId&&!zonePicker&&!batchAssignOpen&&!addingCountItem&&!stockOpen&&!expiryOpen&&!resetOpen&&!countRefreshRequired&&!focused&&!editingForm&&!filledForm&&!["setup","zone-edit","scope","review","import","history"].includes(page);
       },
       refresh:async()=>{
         const version=interactionVersion.current,generation=syncGeneration.current;
@@ -873,6 +899,9 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       ? { ...row, products: { ...productOf(row), ...product }, count_unit: activeCount ? row.count_unit : product.count_unit }
       : row) })));
   }
+  const availableZones=zones.filter(zone=>zone.zone_products.length);
+  const blankZone=availableZones.find(zone=>zone.id===selectedZoneId)||availableZones[0];
+  const editable=stores[0]?.access_mode!=="VIEW" && (businessType==="SINGLE_RESTAURANT" || canManage);
   const activeZones = liveZones.filter(zone => zone.zone_products.length > 0 || countSession?.snapshot.removed_zones?.some(x=>x.zone_id===zone.id));
   const heading = page === "entry" ? "盤點"
      : page === "management" ? "盤點設定"
@@ -929,7 +958,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
 
     {!(simpleField&&page==="entry"&&selectedZone&&activeCount)&&<button className="shell-back" type="button" onClick={() => void back()}>‹ <span>{backLabel}</span></button>}
     {!(simpleField&&page==="entry"&&selectedZone&&activeCount)&&!["complete","paper-complete","source"].includes(page) && <div className="shell-page-intro">
-      {page==="management"?<div className="shell-section-head"><h1>{heading}</h1>{canImport&&<button type="button" className="text-button" aria-label="更多盤點設定" title="更多設定" aria-expanded={moreOpen} aria-controls="count-more-actions" onClick={()=>setMoreOpen(value=>!value)}>⋯</button>}</div>:<h1>{heading}</h1>}
+      {page==="management"?<div className="shell-section-head"><h1>{heading}</h1>{canImport&&<button type="button" className="text-button" aria-label="更多盤點設定" title="更多設定" aria-expanded={moreOpen} aria-controls="count-more-actions" onClick={()=>setMoreOpen(value=>!value)}>⋯</button>}</div>:simpleField&&page==="overview"?<div className="shell-section-head"><h1>{heading}</h1><button type="button" className="text-button" disabled={busy} onClick={()=>goTo("history")}>盤點紀錄 ›</button></div>:<h1>{heading}</h1>}
     {page === "management" && <p>{productCount ? "平常只需要管理品項與儲物區；有新資料時再匯入。" : "有既有資料就直接匯入，沒有資料才手動新增。"}</p>}
     {page === "entry" && !simpleField && <p>填入數量，自動儲存。</p>}
     {page === "paper" && <p>依門市匯入表的工作表、列次與品項順序呈現。</p>}
@@ -967,6 +996,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     </>}
 
     {page === "overview" && <>
+      {simpleField && pendingPrevious && <button type="button" className="shell-list-row" disabled={busy} onClick={()=>void openHistory(pendingPrevious.id)}><span>上次盤點 {pendingPrevious.date}</span><strong>待主管確認 ›</strong></button>}
       {!historySessionId&&<ReceiptCountCandidatesNotice key={storeId} storeId={storeId} onAdded={()=>void loadCountData()}/>}
       {busy && !zones.length && <p role="status">正在讀取盤點…</p>}
       {(!historySessionId||activeCount)&&<div className="shell-section-head count-paper-overview-head"><h2>本次盤點</h2><CountBlankPaper storeName={stores[0].name} zones={blankPaperZones} disabled={busy||!countDataReady||countRefreshRequired||zoneReloadRequired}/></div>}
@@ -986,7 +1016,14 @@ export default function CountWorkspace({ stores, organizationId, session, initia
         </section>
       </>}
       {activeCount&&<button type="button" className="shell-primary" disabled={busy||countRefreshRequired} onClick={()=>void prepareFinish()}>完成本次盤點</button>}
-      {submitted && <>
+      {simpleField && !activeCount && countDataReady && blankZone && <section className="shell-section"><select aria-label="儲物區域" value={blankZone.id} disabled={busy||Boolean(firstQuantity?.value)} onChange={event=>setSelectedZoneId(event.target.value)}>{availableZones.map(z=><option key={z.id} value={z.id}>{z.name}</option>)}</select>
+          {!editable&&<p className="shell-note">目前僅供查看。</p>}
+          {blankZone.zone_products.map(row=><label key={row.product_id} className="shell-list-row"><strong>{productOf(row)?.identity?.count_name||productOf(row)?.name}</strong>
+            <span><input aria-label={productOf(row)?.name} style={{width:"5em"}} inputMode="decimal" disabled={!editable||busy||Boolean(firstQuantity?.value&&firstQuantity.product!==row.product_id)} value={firstQuantity?.product===row.product_id?firstQuantity.value:""} onChange={event=>setFirstQuantity(event.target.value?{zone:blankZone.id,product:row.product_id,value:event.target.value,request:crypto.randomUUID()}:null)} onKeyDown={event=>{if(event.key==="Enter")event.currentTarget.blur();}} onBlur={event=>void saveFirstQuantity(blankZone.id,row.product_id,event.target.value)}/> {row.count_unit}</span></label>)}
+          {firstQuantity?.value&&!validCountQuantity(firstQuantity.value)&&<p role="status">請輸入 0 或正數。</p>}
+        </section>}
+
+      {submitted && !simpleField && <>
         <section className="completion-state compact"><span><Check /></span><h2>{completionHeading}</h2><p>{submittedTotals.zones} 個區域・{submittedTotals.products} 項已保存</p><p>{displayTime(countSession?.completed_at||null)}<br/>{awaitingConfirmation?"最後送出者":"完成者"}：{completedBy||"已保存"}</p></section>
         <div className="shell-button-stack">
           {confirmationAction}
@@ -999,7 +1036,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
           {canManage&&!historySessionId&&submitted&&<button className={awaitingConfirmation?"shell-secondary":"shell-primary"} onClick={()=>startCount()} disabled={busy}>{awaitingConfirmation?"開始下次盤點":"開始盤點"}</button>}
         </div>
       </>}
-      {!countSession && !busy && (canManage ? <section className="shell-card task-hero count-ready">
+      {!countSession && !busy && (!simpleField||!productCount) && (canManage ? <section className="shell-card task-hero count-ready">
         <span className="status-pill">{productCount ? "尚未開始" : "尚無品項"}</span>
         <h2>{productCount ? "開始盤點" : "先建立盤點品項"}</h2>
         <p>{productCount ? `${activeZones.length} 個區域・${productCount} 項` : "有既有資料可匯入，沒有資料也可自行新增品項。"}</p>
@@ -1109,7 +1146,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       {reopenAction}
       <CountDetails key={importRevision} sessionId={countSession!.id} management={canViewFullDetails} />
     </>}
-    {canViewFullDetails && page === "history" && <CountHistory storeId={storeId} management onOpen={id=>void openHistory(id)}/>}
+    {(simpleField||canViewFullDetails) && page === "history" && <CountHistory storeId={storeId} finishedOnly={simpleField} management={canViewFullDetails} onOpen={id=>void openHistory(id)}/>}
     {canViewFullDetails && page === "review" && submitted && <>
       <p className="shell-note">只顯示需要處理的差異與本期為 0 的品項；正常品項可從「查看結果」查閱。</p>
       {zeroItems.length>0&&<section className="shell-section"><div className="shell-section-head"><h2>本期為 0</h2><span>{zeroItems.length} 項</span></div><div className="shell-card discrepancy-list">{zeroItems.map(item=><article key={`zero-${item.product_id}`}><header><strong>{item.name}</strong><span>0 {item.unit}</span></header><div className="shell-button-stack"><button className="shell-secondary" disabled={busy} onClick={()=>void setNextPeriod(item.product_id,"KEEP")}>保留</button><button className="shell-secondary" disabled={busy} onClick={()=>void setNextPeriod(item.product_id,"EXCLUDE")}>下期不列入</button><button className="text-button" disabled={busy} onClick={()=>void setNextPeriod(item.product_id,"DISABLE")}>停用品項</button></div></article>)}</div></section>}
