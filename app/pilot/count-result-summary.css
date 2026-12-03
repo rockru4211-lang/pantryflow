@@ -12,3 +12,7 @@
 .result-dialog {background:white;border-radius:1rem;padding:1.3rem;width:min(100%,21rem)}
 .result-dialog div {display:flex;gap:.65rem;margin-top:1rem}
 .result-dialog button {flex:1}
+
+.result-stock-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:.75rem}
+.result-stock-row span {text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.result-stock-row small {grid-column:1 / -1}

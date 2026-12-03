@@ -6,7 +6,7 @@ import {supabase} from "@/lib/supabase-browser";
 import {downloadCountFile} from "@/lib/count-file";
 import type {CountResult} from "@/lib/count-flow";
 
-type Item=Pick<CountResult,"product_id"|"zone_id"|"zone"|"name"|"unit"> & {quantity?:number};
+type Item=Pick<CountResult,"product_id"|"zone_id"|"zone"|"name"|"unit"|"supplier"> & {quantity?:number};
 type Result={rows:CountResult[];missing:Item[];fresh:string[];waiting:{product:string;zone:string}[];removed:string[];editable:boolean};
 type Action="read"|"waiting"|"remove";
 async function request(session:string,action:Action,item?:Item){
@@ -29,21 +29,28 @@ export default function CountResultSummary({sessionId,storeName,onChanged,review
  if(!data)return feedback||<p role="status">正在讀取盤點結果…</p>;
  const all=[...data.missing,...data.rows];
  const missing=new Set(data.missing.map(i=>i.product_id));
- const positive=new Set(data.rows.filter(i=>Number(i.quantity)>0).map(i=>i.product_id));
+ const countedStock=data.rows.filter(item=>item.quantity>0);
+ const positive=new Set(countedStock.map(item=>item.product_id));
  const zero=data.rows.filter(i=>i.quantity===0&&!positive.has(i.product_id)&&!missing.has(i.product_id));
  const fresh=new Set(data.fresh),newItems=all.filter(i=>fresh.has(i.product_id));
  const groups=[
   {label:"未盤",value:missing.size+" 項",items:data.missing},
   {label:"庫存為 0",value:new Set(zero.map(i=>i.product_id)).size+" 項",items:zero},
   {label:"新進品項",value:!fresh.size?"本次無新品":"已盤 "+[...fresh].filter(id=>!missing.has(id)).length+"／"+fresh.size+" 項",items:newItems},
-  {label:"盤點明細",value:"",items:all},
+  {label:"盤點明細",value:"",items:countedStock},
  ];
  return <section className="count-result-list">{groups.map(({label,value,items},index)=><div key={label}>
   <button className="result-heading" aria-expanded={open===label} onClick={()=>setOpen(open===label?"":label)}><strong>{label}</strong><span>{value}{open===label?<ChevronDown size={17} aria-hidden/>:<ChevronRight size={17} aria-hidden/>}</span></button>
   {open===label&&<div>{items.length===0&&<p className="shell-note">沒有符合的品項</p>}{items.map(item=>{
+   if(label==="盤點明細"){
+    return <article className="result-item result-stock-row" key={item.zone_id+item.product_id}>
+     <strong>{item.name}</strong><span>{item.quantity} {item.unit}</span>
+     <small>{[item.zone,item.supplier?.trim()].filter(Boolean).join(" · ")}</small>
+    </article>;
+   }
    const removed=data.removed.includes(item.product_id),waiting=data.waiting.some(w=>w.product===item.product_id&&w.zone===item.zone_id);
    return <article className="result-item" key={item.zone_id+item.product_id}><strong>{item.name}</strong><small>{item.zone} · {item.quantity==null?"未盤":item.quantity+" "+item.unit}{removed?" · 已從本店盤點表移除":waiting?" · 待進貨":""}</small>
-   {(item.quantity==null||item.quantity===0)&&data.editable&&!removed&&<div><button className="result-remove" disabled={busy||positive.has(item.product_id)} onClick={()=>setConfirm(item)}>刪除</button> <button disabled={busy||waiting} onClick={()=>void apply("waiting",item)}>{waiting?"待進貨":"用完待進貨"}</button></div>}</article>;
+   {index<2&&(item.quantity==null||item.quantity===0)&&data.editable&&!removed&&<div><button className="result-remove" disabled={busy||positive.has(item.product_id)} onClick={()=>setConfirm(item)}>刪除</button> <button disabled={busy||waiting} onClick={()=>void apply("waiting",item)}>{waiting?"待進貨":"用完待進貨"}</button></div>}</article>;
   })}{index===3&&<div className="shell-button-stack print-hidden">{(["xlsx","csv"] as const).map(format=><button key={format} className="shell-secondary" onClick={()=>void downloadCountFile(sessionId,data.rows,false,format,data.missing).catch(()=>setNotice("匯出失敗，請重試。"))}>匯出 {format.toUpperCase()}</button>)}<button className="shell-secondary" onClick={()=>window.print()}>列印／另存 PDF</button></div>}</div>}</div>)}{feedback}{review}
   {confirm&&<div className="result-scrim"><section role="alertdialog" aria-modal="true" aria-label="刪除盤點品項" className="result-dialog"><h2>刪除盤點品項？</h2><p>從 {storeName} 的盤點表移除「{confirm.name}」？</p><small>本次盤點紀錄會保留。</small><div><button className="shell-secondary" autoFocus onClick={()=>setConfirm(undefined)}>取消</button><button className="shell-primary" onClick={()=>void apply("remove",confirm)}>刪除</button></div></section></div>}
  </section>;
