@@ -740,12 +740,6 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     } catch { setNotice("謄寫完成尚未確認，請重試。已保存的紀錄不會重複新增。"); }
     finally {setBusy(false);}
   }
-  async function setNextPeriod(productId:string,action:"KEEP"|"EXCLUDE"|"DISABLE") {
-    setBusy(true);
-    const {error}=await supabase.rpc("set_pilot_count_next_period",{p_store_id:storeId,p_product_id:productId,p_action:action});
-    setNotice(error?"設定尚未儲存，請重試。":action==="KEEP"?"下期仍保留盤點。":action==="EXCLUDE"?"已設定下期不列入盤點。":"品項已停用；歷史紀錄仍保留。");
-    setBusy(false);
-  }
   async function rebuildCountSetup() {
     if(busy)return;
     setBusy(true);setNotice("正在重新建立盤點資料…");
@@ -1141,7 +1135,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     {(simpleField||canViewFullDetails) && page === "history" && <CountHistory storeId={storeId} finishedOnly={simpleField} management={canViewFullDetails} onOpen={id=>void openHistory(id)}/>}
     {canViewFullDetails && page === "review" && submitted && <>
       <p className="shell-note">只顯示需要處理的差異與本期為 0 的品項；正常品項可從「查看結果」查閱。</p>
-      {zeroItems.length>0&&<section className="shell-section"><div className="shell-section-head"><h2>本期為 0</h2><span>{zeroItems.length} 項</span></div><div className="shell-card discrepancy-list">{zeroItems.map(item=><article key={`zero-${item.product_id}`}><header><strong>{item.name}</strong><span>0 {item.unit}</span></header><div className="shell-button-stack"><button className="shell-secondary" disabled={busy} onClick={()=>void setNextPeriod(item.product_id,"KEEP")}>保留</button><button className="shell-secondary" disabled={busy} onClick={()=>void setNextPeriod(item.product_id,"EXCLUDE")}>下期不列入</button><button className="text-button" disabled={busy} onClick={()=>void setNextPeriod(item.product_id,"DISABLE")}>停用品項</button></div></article>)}</div></section>}
+      {zeroItems.length>0&&<section className="shell-section"><div className="shell-section-head"><h2>本期為 0</h2><span>{zeroItems.length} 項</span></div><div className="shell-card discrepancy-list">{zeroItems.map(item=><article key={`zero-${item.product_id}`}><header><strong>{item.name}</strong><span>0 {item.unit}</span></header></article>)}</div></section>}
       {discrepancies.length>0&&<><h2>差異待辦</h2><div className="shell-card discrepancy-list">{discrepancies.map(item => {
         const product = zones.flatMap(zone => zone.zone_products).map(productOf).find(row => row?.id === item.product_id);
         return <article key={item.id}><header><strong>{product?.name || countSession?.snapshot?.zones?.find(p=>p.product_id===item.product_id)?.product_name || "盤點品項"}</strong><span>{item.difference !== null && item.difference > 0 ? "+" : ""}{item.difference} {product?.count_unit}</span></header>
