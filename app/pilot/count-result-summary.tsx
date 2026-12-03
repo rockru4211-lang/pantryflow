@@ -78,6 +78,7 @@ export default function CountResultSummary({sessionId,storeName,onChanged,review
    </div>}
   </div>
   {open===label&&<div>{items.length===0&&<p className="shell-note">沒有符合的品項</p>}{items.map(item=>{
+   const source=[item.zone,item.supplier?.trim()||"未設定供應商"].filter(Boolean).join(" · ");
    if(label==="盤點明細"){
     const id=(item as DetailRow).id;
     const draft=drafts?.[id];
@@ -87,11 +88,11 @@ export default function CountResultSummary({sessionId,storeName,onChanged,review
       <select aria-label={item.name+" 盤點單位"} value={draft.unit} disabled={busy} onChange={e=>changeDraft(id,{unit:e.target.value})}>
        {[...new Set([draft.originalUnit,...commonUnits,...data.rows.map(row=>row.unit)])].map(unit=><option key={unit}>{unit}</option>)}
       </select></div>:<span>{item.quantity} {item.unit}</span>}
-     <small>{[item.zone,item.supplier?.trim()].filter(Boolean).join(" · ")}</small>
+     <small>{source}</small>
     </article>;
    }
    const removed=data.removed.includes(item.product_id),waiting=data.waiting.some(w=>w.product===item.product_id&&w.zone===item.zone_id);
-   return <article className="result-item" key={item.zone_id+item.product_id}><strong>{item.name}</strong><small>{item.zone} · {item.quantity==null?"未盤":item.quantity+" "+item.unit}{removed?" · 已從本店盤點表移除":waiting?" · 待進貨":""}</small>
+   return <article className="result-item" key={item.zone_id+item.product_id}><strong>{item.name}</strong><small>{source} · {item.quantity==null?"未盤":item.quantity+" "+item.unit}{removed?" · 已從本店盤點表移除":waiting?" · 待進貨":""}</small>
    {index<2&&(item.quantity==null||item.quantity===0)&&data.editable&&!removed&&<div><button className="result-remove" disabled={busy||positive.has(item.product_id)} onClick={()=>setConfirm(item)}>刪除</button> <button disabled={busy||waiting} onClick={()=>void apply("waiting",item)}>{waiting?"待進貨":"用完待進貨"}</button></div>}</article>;
   })}{index===3&&!drafts&&<div className="shell-button-stack print-hidden">{(["xlsx","csv"] as const).map(format=><button key={format} className="shell-secondary" onClick={()=>void downloadCountFile(sessionId,data.rows,false,format,data.missing).catch(()=>setNotice("匯出失敗，請重試。"))}>匯出 {format.toUpperCase()}</button>)}<button className="shell-secondary" onClick={()=>window.print()}>列印／另存 PDF</button></div>}</div>}</div>)}{feedback}{review}
   {confirm&&<div className="result-scrim"><section role="alertdialog" aria-modal="true" aria-label="刪除盤點品項" className="result-dialog"><h2>刪除盤點品項？</h2><p>從 {storeName} 的盤點表移除「{confirm.name}」？</p><small>本次盤點紀錄會保留。</small><div><button className="shell-secondary" autoFocus onClick={()=>setConfirm(undefined)}>取消</button><button className="shell-primary" onClick={()=>void apply("remove",confirm)}>刪除</button></div></section></div>}
