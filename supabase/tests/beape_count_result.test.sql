@@ -1,6 +1,6 @@
 begin;
 select '1..1';
-do $test$
+create function pg_temp.check_result_fixture(historical boolean) returns void language plpgsql as $test$
 declare
   manager uuid := gen_random_uuid();
   employee uuid := gen_random_uuid();
@@ -38,16 +38,30 @@ begin
   perform set_config('request.jwt.claim.sub',employee::text,true);
   result:=public.beape_count_result(sid,'read');
   assert jsonb_array_length(result->'missing')=1;
+  if historical then
+  -- An older pending count can record a reason without rewriting either count.
+  insert into public.inventory_count_sessions(id,organization_id,store_id,started_by,status,snapshot,started_at)
+    select later,org,store,manager,'IN_PROGRESS',s.snapshot,clock_timestamp() from public.inventory_count_sessions s where id=sid;
+  result:=public.beape_count_result(sid,'waiting',product,zone);
+  assert (result->>'editable')::boolean;
+  assert jsonb_array_length(result->'waiting')=1 and jsonb_array_length(result->'missing')=1;
+  assert exists(select 1 from public.inventory_count_sessions where id=later and status='IN_PROGRESS');
+  result:=public.beape_count_result(sid,'remove',product,zone);
+  assert jsonb_array_length(result->'removed')=1;
+  else
   result:=public.beape_count_result(sid,'waiting',product,zone);
   assert jsonb_array_length(result->'missing')=0 and (result->'rows'->0->>'quantity')::numeric=0;
   result:=public.beape_count_result(sid,'waiting',product,zone);
   assert jsonb_array_length(result->'waiting')=1;
   result:=public.beape_count_result(sid,'remove',product,zone);
   assert jsonb_array_length(result->'rows')=1 and jsonb_array_length(result->'removed')=1;
+  end if;
   perform set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
   begin
     perform public.beape_count_result(sid,'remove',product,zone);
     raise exception 'cross-store edit accepted';
   exception when insufficient_privilege then null; end;
 end $test$;
+select pg_temp.check_result_fixture(false);
+select pg_temp.check_result_fixture(true);
 rollback;

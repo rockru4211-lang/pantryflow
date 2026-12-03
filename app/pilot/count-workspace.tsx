@@ -1131,9 +1131,9 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       {reopenAction}
       <CountDetails key={importRevision} sessionId={countSession!.id} management={canViewFullDetails} />
     </>}
-    {page === "details" && submitted && simpleField && <CountResultSummary key={countSession!.id} sessionId={countSession!.id} storeName={stores[0].name} onChanged={()=>void loadCountData()} review={<div className="shell-button-stack">{confirmationAction}{awaitingConfirmation&&canViewFullDetails&&discrepancies.some(item=>item.status==="PENDING")&&<button className="shell-secondary" onClick={()=>goTo("review")}>查看盤點差異</button>}{reopenAction}</div>}/>}
+    {simpleField && submitted && (page === "details" || page === "review") && <CountResultSummary key={countSession!.id+page} sessionId={countSession!.id} storeName={stores[0].name} showDetails={page==="review"} onChanged={()=>void loadCountData(storeId,historySessionId||countSession!.id)} review={<div className="shell-button-stack">{confirmationAction}{reopenAction}</div>}/>}
     {(simpleField||canViewFullDetails) && page === "history" && <CountHistory storeId={storeId} finishedOnly={simpleField} management={canViewFullDetails} onOpen={id=>void openHistory(id)}/>}
-    {canViewFullDetails && page === "review" && submitted && <>
+    {!simpleField && canViewFullDetails && page === "review" && submitted && <>
       <p className="shell-note">只顯示需要處理的差異與本期為 0 的品項；正常品項可從「查看結果」查閱。</p>
       {zeroItems.length>0&&<section className="shell-section"><div className="shell-section-head"><h2>本期為 0</h2><span>{zeroItems.length} 項</span></div><div className="shell-card discrepancy-list">{zeroItems.map(item=><article key={`zero-${item.product_id}`}><header><strong>{item.name}</strong><span>0 {item.unit}</span></header></article>)}</div></section>}
       {discrepancies.length>0&&<><h2>差異待辦</h2><div className="shell-card discrepancy-list">{discrepancies.map(item => {
