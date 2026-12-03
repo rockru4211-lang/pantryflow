@@ -1,5 +1,6 @@
 "use client";
 import "./count-result-summary.css";
+import {ChevronDown,ChevronRight} from "lucide-react";
 import {useEffect,useState} from "react";
 import {supabase} from "@/lib/supabase-browser";
 import {downloadCountFile} from "@/lib/count-file";
@@ -13,7 +14,7 @@ async function request(session:string,action:Action,item?:Item){
  if(error)throw error;
  return data as unknown as Result;
 }
-export default function CountResultSummary({sessionId,storeName,status,onChanged,review}:{sessionId:string;storeName:string;status:string;onChanged:()=>void;review:React.ReactNode}){
+export default function CountResultSummary({sessionId,storeName,onChanged,review}:{sessionId:string;storeName:string;onChanged:()=>void;review:React.ReactNode}){
  const [data,setData]=useState<Result>(),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[reload,setReload]=useState(0);
  const [open,setOpen]=useState(""),[confirm,setConfirm]=useState<Item>();
  useEffect(()=>{let live=true;request(sessionId,"read").then(result=>{if(live){setData(result);setNotice("");}}).catch(()=>{if(live)setNotice("盤點結果讀取失敗");});return()=>{live=false;};},[sessionId,reload]);
@@ -34,11 +35,11 @@ export default function CountResultSummary({sessionId,storeName,status,onChanged
  const groups=[
   {label:"未盤",value:missing.size+" 項",items:data.missing},
   {label:"庫存為 0",value:new Set(zero.map(i=>i.product_id)).size+" 項",items:zero},
-  {label:"新進品項",value:"已盤 "+[...fresh].filter(id=>!missing.has(id)).length+"／"+fresh.size+" 項",items:newItems},
+  {label:"新進品項",value:!fresh.size?"本次無新品":"已盤 "+[...fresh].filter(id=>!missing.has(id)).length+"／"+fresh.size+" 項",items:newItems},
   {label:"全部盤點明細",value:"",items:all},
  ];
- return <section className="result-summary"><small className="result-status">{status}</small>{groups.map(({label,value,items},index)=><div key={label}>
-  <button className="result-heading" aria-expanded={open===label} onClick={()=>setOpen(open===label?"":label)}><strong>{label}</strong><span>{value} {open===label?"⌃":"›"}</span></button>
+ return <section className="count-result-list">{groups.map(({label,value,items},index)=><div key={label}>
+  <button className="result-heading" aria-expanded={open===label} onClick={()=>setOpen(open===label?"":label)}><strong>{label}</strong><span>{value}{open===label?<ChevronDown size={17} aria-hidden/>:<ChevronRight size={17} aria-hidden/>}</span></button>
   {open===label&&<div>{items.length===0&&<p className="shell-note">沒有符合的品項</p>}{items.map(item=>{
    const removed=data.removed.includes(item.product_id),waiting=data.waiting.some(w=>w.product===item.product_id&&w.zone===item.zone_id);
    return <article className="result-item" key={item.zone_id+item.product_id}><strong>{item.name}</strong><small>{item.zone} · {item.quantity==null?"未盤":item.quantity+" "+item.unit}{removed?" · 已從本店盤點表移除":waiting?" · 待進貨":""}</small>

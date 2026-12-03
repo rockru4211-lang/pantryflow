@@ -956,7 +956,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
 
     {!(simpleField&&page==="entry"&&selectedZone&&activeCount)&&<button className="shell-back" type="button" onClick={() => void back()}>‹ <span>{backLabel}</span></button>}
     {!(simpleField&&page==="entry"&&selectedZone&&activeCount)&&!["complete","paper-complete","source"].includes(page) && <div className="shell-page-intro">
-      {page==="management"?<div className="shell-section-head"><h1>{heading}</h1>{canImport&&<button type="button" className="text-button" aria-label="更多盤點設定" title="更多設定" aria-expanded={moreOpen} aria-controls="count-more-actions" onClick={()=>setMoreOpen(value=>!value)}>⋯</button>}</div>:simpleField&&page==="overview"?<div className="shell-section-head"><h1>{heading}</h1><button type="button" className="text-button" disabled={busy} onClick={()=>goTo("history")}>盤點紀錄 ›</button></div>:<h1>{heading}</h1>}
+      {page==="management"?<div className="shell-section-head"><h1>{heading}</h1>{canImport&&<button type="button" className="text-button" aria-label="更多盤點設定" title="更多設定" aria-expanded={moreOpen} aria-controls="count-more-actions" onClick={()=>setMoreOpen(value=>!value)}>⋯</button>}</div>:simpleField&&page==="overview"?<div className="shell-section-head"><h1>{heading}</h1><button type="button" className="text-button" disabled={busy} onClick={()=>goTo("history")}>盤點紀錄 ›</button></div>:simpleField&&page==="details"&&submitted?<div className="count-result-title"><h1>{heading}</h1><small>{awaitingConfirmation?"待確認":"已確認"}</small></div>:<h1>{heading}</h1>}
     {page === "management" && <p>{productCount ? "平常只需要管理品項與儲物區；有新資料時再匯入。" : "有既有資料就直接匯入，沒有資料才手動新增。"}</p>}
     {page === "entry" && !simpleField && <p>填入數量，自動儲存。</p>}
     {page === "paper" && <p>依門市匯入表的工作表、列次與品項順序呈現。</p>}
@@ -1137,7 +1137,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       {reopenAction}
       <CountDetails key={importRevision} sessionId={countSession!.id} management={canViewFullDetails} />
     </>}
-    {page === "details" && submitted && simpleField && <CountResultSummary key={countSession!.id} sessionId={countSession!.id} storeName={stores[0].name} status={awaitingConfirmation?"待確認":"已確認"} onChanged={()=>void loadCountData()} review={<div className="shell-button-stack">{confirmationAction}{awaitingConfirmation&&canViewFullDetails&&discrepancies.some(item=>item.status==="PENDING")&&<button className="shell-secondary" onClick={()=>goTo("review")}>查看盤點差異</button>}{reopenAction}</div>}/>}
+    {page === "details" && submitted && simpleField && <CountResultSummary key={countSession!.id} sessionId={countSession!.id} storeName={stores[0].name} onChanged={()=>void loadCountData()} review={<div className="shell-button-stack">{confirmationAction}{awaitingConfirmation&&canViewFullDetails&&discrepancies.some(item=>item.status==="PENDING")&&<button className="shell-secondary" onClick={()=>goTo("review")}>查看盤點差異</button>}{reopenAction}</div>}/>}
     {(simpleField||canViewFullDetails) && page === "history" && <CountHistory storeId={storeId} finishedOnly={simpleField} management={canViewFullDetails} onOpen={id=>void openHistory(id)}/>}
     {canViewFullDetails && page === "review" && submitted && <>
       <p className="shell-note">只顯示需要處理的差異與本期為 0 的品項；正常品項可從「查看結果」查閱。</p>
