@@ -16,3 +16,13 @@
 .result-stock-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:.75rem}
 .result-stock-row span {text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .result-stock-row small {grid-column:1 / -1}
+
+.result-tools {display:flex;align-items:center;border-top:1px solid #e8e2dc}
+.result-tools .result-heading {min-width:0;flex:1;border:0}
+.result-edit-tools {display:flex;gap:.35rem;padding-left:.4rem}
+.result-edit-tools button {padding:.42rem .65rem;border:1px solid #d9cdc3;border-radius:.55rem;color:#715445}
+.result-edit-tools .result-save {background:#715445;color:white}
+.result-edit-fields {align-items:center}
+.result-edit-fields input,.result-edit-fields select {min-width:0;width:5rem;max-width:22vw;padding:.4rem;border:1px solid #d9cdc3;border-radius:.4rem;font-size:1rem}
+.result-edit-fields select {width:4rem}
+@media(max-width:420px){.result-stock-row:has(.result-edit-fields) {grid-template-columns:1fr}.result-item .result-edit-fields {grid-row:3;justify-content:flex-start;margin-top:.4rem}}
