@@ -1,0 +1,49 @@
+"use client";
+import "./count-result-summary.css";
+import {useEffect,useState} from "react";
+import {supabase} from "@/lib/supabase-browser";
+import {downloadCountFile} from "@/lib/count-file";
+import type {CountResult} from "@/lib/count-flow";
+
+type Item=Pick<CountResult,"product_id"|"zone_id"|"zone"|"name"|"unit"> & {quantity?:number};
+type Result={rows:CountResult[];missing:Item[];fresh:string[];waiting:{product:string;zone:string}[];removed:string[];editable:boolean};
+type Action="read"|"waiting"|"remove";
+async function request(session:string,action:Action,item?:Item){
+ const {data,error}=await supabase.rpc("beape_count_result" as never,{p_session:session,p_action:action,p_product:item?.product_id??null,p_zone:item?.zone_id??null} as never);
+ if(error)throw error;
+ return data as unknown as Result;
+}
+export default function CountResultSummary({sessionId,storeName,status,onChanged,review}:{sessionId:string;storeName:string;status:string;onChanged:()=>void;review:React.ReactNode}){
+ const [data,setData]=useState<Result>(),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[reload,setReload]=useState(0);
+ const [open,setOpen]=useState(""),[confirm,setConfirm]=useState<Item>();
+ useEffect(()=>{let live=true;request(sessionId,"read").then(result=>{if(live){setData(result);setNotice("");}}).catch(()=>{if(live)setNotice("盤點結果讀取失敗");});return()=>{live=false;};},[sessionId,reload]);
+ async function apply(action:Action,item:Item){
+  setConfirm(undefined);setBusy(true);setNotice("");
+  try{setData(await request(sessionId,action,item));onChanged();}
+  catch(error){const message=String((error as Error).message);
+   setNotice(/COUNT_HAS_STOCK/.test(message)?"其他區域仍有庫存，請先核對。":/COUNT_STOCK|COUNT_HAS_FOLLOW_UP|COUNT_LATER|COUNT_RESULT_LOCKED/.test(message)?"這張盤點已有後續作業，請重新讀取並核對。":"未能儲存，請重新讀取後再試。");}
+  finally{setBusy(false);}
+ }
+ const feedback=notice&&<p role="status">{notice} <button className="text-button" disabled={busy} onClick={()=>setReload(v=>v+1)}>重新讀取</button></p>;
+ if(!data)return feedback||<p role="status">正在讀取盤點結果…</p>;
+ const all=[...data.missing,...data.rows];
+ const missing=new Set(data.missing.map(i=>i.product_id));
+ const positive=new Set(data.rows.filter(i=>Number(i.quantity)>0).map(i=>i.product_id));
+ const zero=data.rows.filter(i=>i.quantity===0&&!positive.has(i.product_id)&&!missing.has(i.product_id));
+ const fresh=new Set(data.fresh),newItems=all.filter(i=>fresh.has(i.product_id));
+ const groups=[
+  {label:"未盤",value:missing.size+" 項",items:data.missing},
+  {label:"庫存為 0",value:new Set(zero.map(i=>i.product_id)).size+" 項",items:zero},
+  {label:"新進品項",value:"已盤 "+[...fresh].filter(id=>!missing.has(id)).length+"／"+fresh.size+" 項",items:newItems},
+  {label:"全部盤點明細",value:"",items:all},
+ ];
+ return <section className="result-summary"><small className="result-status">{status}</small>{groups.map(({label,value,items},index)=><div key={label}>
+  <button className="result-heading" aria-expanded={open===label} onClick={()=>setOpen(open===label?"":label)}><strong>{label}</strong><span>{value} {open===label?"⌃":"›"}</span></button>
+  {open===label&&<div>{items.length===0&&<p className="shell-note">沒有符合的品項</p>}{items.map(item=>{
+   const removed=data.removed.includes(item.product_id),waiting=data.waiting.some(w=>w.product===item.product_id&&w.zone===item.zone_id);
+   return <article className="result-item" key={item.zone_id+item.product_id}><strong>{item.name}</strong><small>{item.zone} · {item.quantity==null?"未盤":item.quantity+" "+item.unit}{removed?" · 已從本店盤點表移除":waiting?" · 待進貨":""}</small>
+   {index<2&&data.editable&&!removed&&<div><button className="result-remove" disabled={busy||positive.has(item.product_id)} onClick={()=>setConfirm(item)}>刪除</button> <button disabled={busy||waiting} onClick={()=>void apply("waiting",item)}>{waiting?"待進貨":"已用完・待進貨"}</button></div>}</article>;
+  })}{index===3&&<div className="shell-button-stack print-hidden">{(["xlsx","csv"] as const).map(format=><button key={format} className="shell-secondary" onClick={()=>void downloadCountFile(sessionId,data.rows,false,format,data.missing).catch(()=>setNotice("匯出失敗，請重試。"))}>匯出 {format.toUpperCase()}</button>)}<button className="shell-secondary" onClick={()=>window.print()}>列印／另存 PDF</button></div>}</div>}</div>)}{feedback}{review}
+  {confirm&&<div className="result-scrim"><section role="alertdialog" aria-modal="true" aria-label="刪除盤點品項" className="result-dialog"><h2>刪除盤點品項？</h2><p>從 {storeName} 的盤點表移除「{confirm.name}」？</p><small>本次盤點紀錄會保留。</small><div><button className="shell-secondary" autoFocus onClick={()=>setConfirm(undefined)}>取消</button><button className="shell-primary" onClick={()=>void apply("remove",confirm)}>刪除</button></div></section></div>}
+ </section>;
+}

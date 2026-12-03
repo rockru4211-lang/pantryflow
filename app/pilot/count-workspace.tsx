@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { restoreCountScroll } from "@/lib/count-scroll";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase-browser";
+import CountResultSummary from "./count-result-summary";
 import ReceiptCountCandidatesNotice from './receipt-count-candidates';
 import RemovedCountItems, {readRemovedCountItems} from './removed-count-items';
 import {useOperation} from './operation-hooks';
@@ -909,7 +910,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     : page === "zone-edit" ? `${selectedZone?.name || "區域"}品項`
     : page === "catalog" ? "期初及品項"
     : page === "source" ? "匯入盤點總覽"
-    : page === "details" ? "本次盤點明細"
+    : page === "details" ? (simpleField?"盤點結果":"本次盤點明細")
     : page === "zone-details" ? "本區已盤清單"
     : page === "review" ? "盤點結果"
     : page === "history" ? "盤點歷史"
@@ -1131,11 +1132,12 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     {canManage && page === "zone-edit" && selectedZone && <ZoneEditor onClose={()=>goTo("setup")} storeId={storeId} userId={session.user.id} canEditProducts={canManage} onProductSaved={updateProduct} key={selectedZone.id} zone={selectedZone} zones={zones} locked={setupLocked} onSaved={async () => { await loadCountData(); setImportRevision(value => value + 1); goTo("setup"); setNotice("區域設定已儲存。"); }} />}
     {canViewFullDetails && page === "catalog" && <><div className="shell-button-stack">{canManage&&<><button className="shell-primary" onClick={()=>goTo("setup")}>整理儲物區域</button><button className="shell-secondary" disabled={busy} onClick={()=>void startCount()}>開始盤點</button></>}{canImport && <button className="shell-secondary" onClick={()=>goTo("import")}>追加盤點資料</button>}<button className="text-button" onClick={()=>goTo("source")}>查看匯入紀錄 ›</button></div><InventoryCatalog sharedItems={catalogItems} userId={session.user.id} onChanged={async()=>{await loadCountData();}} canEdit={canManage} key={`catalog:${storeId}`} storeId={storeId} refreshKey={importRevision} expanded /></>}
     {canViewFullDetails && page === "source" && <ImportHistory key={`${storeId}:${importRevision}`} storeId={storeId} refreshKey={importRevision} removable={canImport} storeName={stores[0]?.name} onRemoved={async()=>{await loadCountData();}} />}
-    {page === "details" && submitted && <>
+    {page === "details" && submitted && !simpleField && <>
       {awaitingConfirmation&&<section className="shell-card completion-card"><strong>{completionHeading}</strong><div className="shell-button-stack">{confirmationAction}{canViewFullDetails&&discrepancies.some(item=>item.status==="PENDING")&&<button type="button" className="shell-secondary" disabled={busy} onClick={()=>goTo("review")}>查看盤點差異</button>}</div></section>}
       {reopenAction}
       <CountDetails key={importRevision} sessionId={countSession!.id} management={canViewFullDetails} />
     </>}
+    {page === "details" && submitted && simpleField && <CountResultSummary key={countSession!.id} sessionId={countSession!.id} storeName={stores[0].name} status={awaitingConfirmation?"待確認":"已確認"} onChanged={()=>void loadCountData()} review={<div className="shell-button-stack">{confirmationAction}{awaitingConfirmation&&canViewFullDetails&&discrepancies.some(item=>item.status==="PENDING")&&<button className="shell-secondary" onClick={()=>goTo("review")}>查看盤點差異</button>}{reopenAction}</div>}/>}
     {(simpleField||canViewFullDetails) && page === "history" && <CountHistory storeId={storeId} finishedOnly={simpleField} management={canViewFullDetails} onOpen={id=>void openHistory(id)}/>}
     {canViewFullDetails && page === "review" && submitted && <>
       <p className="shell-note">只顯示需要處理的差異與本期為 0 的品項；正常品項可從「查看結果」查閱。</p>
