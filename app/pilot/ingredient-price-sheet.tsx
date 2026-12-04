@@ -17,7 +17,8 @@ import {recipeUnit} from '@/lib/recipe-model';
 import {distinctCountName,groupStockRows,stockCategory,uniqueItemName,type CountDisplay} from '@/lib/backoffice-stock-display';
 import './ingredient-price-sheet.css';
 import './backoffice-stock-display.css';
-type Props={backoffice?:boolean;countDisplay?:ReadonlyMap<string,CountDisplay>;posStoreId?:string;supplierProfiles?:PriceSupplierProfile[];cloudDraft?:{read:()=>Promise<{token:string;edits:Record<string,PriceSheetEdit>}|null>;save:(edits:Record<string,PriceSheetEdit>,expected:string|null,token:string)=>Promise<{token:string}>};saveRecipeAlias?:(id:string,alias:string,previous:string|undefined,requestId:string)=>Promise<void>;data:PriceSheetData;loaded:boolean;failed:boolean;syncing?:boolean;canExport:boolean;draftKey:string;save:(action:string,data:Record<string,unknown>,requestId:string)=>Promise<void>;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void};
+type HistoryVisibility={hidden:ReadonlySet<string>;showRemoved:boolean;busy:boolean;change:(id:string,hidden:boolean)=>void};
+type Props={historyVisibility?:HistoryVisibility;backoffice?:boolean;countDisplay?:ReadonlyMap<string,CountDisplay>;posStoreId?:string;supplierProfiles?:PriceSupplierProfile[];cloudDraft?:{read:()=>Promise<{token:string;edits:Record<string,PriceSheetEdit>}|null>;save:(edits:Record<string,PriceSheetEdit>,expected:string|null,token:string)=>Promise<{token:string}>};saveRecipeAlias?:(id:string,alias:string,previous:string|undefined,requestId:string)=>Promise<void>;data:PriceSheetData;loaded:boolean;failed:boolean;syncing?:boolean;canExport:boolean;draftKey:string;save:(action:string,data:Record<string,unknown>,requestId:string)=>Promise<void>;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void};
 const money=(v:number|null|undefined)=>v==null?'':`NT$ ${v.toLocaleString('zh-TW',{maximumFractionDigits:6})}`;
 const date=(v?:string|null)=>v&&!Number.isNaN(Date.parse(v))?new Date(v).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}).replaceAll('-','/') :'';
 const units=['待補單位','g','公斤','台斤','ml','L','包','盒','瓶','罐','箱','顆','片','卷','份','隻','條','塊'];
@@ -26,11 +27,12 @@ const historyReasons=['已停用','已換品','季節暫停','其他'];
 const unavailableSupplierPrice={purchase:null,source:'',reason:'供應資料已變更，請重新同步',supplier:'',date:null};
 const selectionKey=(row:PriceIngredient,offer?:SupplierPriceRow)=>offer?`${row.id}:${offer.supplier.key}`:row.id;
 type DuplicateChoice={group:BaselineGroup;name:string;supplier:string;supplierKey:string;specification:string};
-export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfiles=noProfiles,loaded,failed,syncing,canExport,draftKey,save,saveRecipeAlias,registerLeave,cloudDraft,posStoreId,backoffice=false,countDisplay}:Props){
+export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfiles=noProfiles,loaded,failed,syncing,canExport,draftKey,save,saveRecipeAlias,registerLeave,cloudDraft,posStoreId,backoffice=false,countDisplay,historyVisibility}:Props){
  const pos=usePosCostMappings<DrinkPosMapping>(posStoreId||'','drink',!!posStoreId);
  const [posEditor,setPosEditor]=useState<{row:PriceIngredient;purchase:ReturnType<typeof currentIngredientPurchase>['purchase'];mapping:DrinkPosMapping;revision:number}|null>(null);
  const drinkMapping=(row:PriceIngredient)=>pos.rows.find(entry=>entry.target_id===(row.canonical_ingredient_id||row.id));
- const [tab,setTab]=useState('common'),[search,setSearch]=useState(''),[page,setPage]=useState(0);
+ const [directoryTab,setTab]=useState('common'),[search,setSearch]=useState(''),[page,setPage]=useState(0);
+ const tab=historyVisibility?.showRemoved?'all':directoryTab;
  const [openBundle,setOpenBundle]=useState('');
  const [priceType,setPriceType]=useState<'食材'|'酒水'>('食材');
  const [category,setCategory]=useState(''),[supplier,setSupplier]=useState(''),[selected,setSelected]=useState<string[]>([]);
@@ -133,10 +135,12 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
  // Search spans suppliers. Browsing without a search follows the selected supplier.
  const scopedOffers=new Map<string,SupplierPriceRow[]>();
  const matchesTab=(group:BaselineGroup,offer?:SupplierPriceRow)=>{
+  if(historyVisibility?.showRemoved)return true;
   if(tab==='common'&&sheetServiceFee(backofficeReceiptName(group.rows[0],offer)))return false;
   return tab==='removed'||tab==='all'&&!historicalIds.has(group.rows[0].id)||(tab!=='all'&&(tab==='history')===(sheetHistory(group)||offer?.supplier.active===false));
  };
  const scopedGroups=pendingTab?[]:groups.filter(group=>{
+  if(historyVisibility&&historyVisibility.hidden.has(group.rows[0].id)!==historyVisibility.showRemoved)return false;
   if(!desktopFilters&&category&&!group.rows.some(row=>baselineCategory(row)===category))return false;
   const offers=supplierIndex.get(group.key)||[];
   const matches=offers.filter(offer=>matchesPriceType(group.rows[0],offer)&&matchesTab(group,offer));
@@ -652,6 +656,13 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
   ?<button type="button" aria-haspopup="dialog" onClick={event=>openDetails(row,event.currentTarget,offer)}>供應資料</button>
   :data.can_price&&<button type="button" disabled={!canWrite} onClick={()=>edit(row,offer)}>編輯食材</button>;
  const rowMenu=<RecipeRowMenu label={`${name} 的操作`}>
+  {historyVisibility&&data.can_price&&<button type="button"
+   disabled={!canWrite||!!editCount||historyVisibility.busy}
+   onClick={()=>{
+    const hide=!historyVisibility.showRemoved;
+    if(hide&&!window.confirm(`從本店歷史清單移除「${name}」？所有供應商列會一併隱藏。貨單及庫存紀錄保留，可在「已移除」恢復。`))return;
+    historyVisibility.change(group.rows[0].id,hide);
+   }}>{historyVisibility.showRemoved?'恢復到歷史清單':'從歷史清單刪除'}</button>}
   {desktopReading&&directAction}
 
   {!useSupplierDetail&&<button type="button" aria-haspopup="dialog" onClick={event=>openDetails(row,event.currentTarget,offer)}>明細</button>}
