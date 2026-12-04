@@ -45,13 +45,13 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  const [baselineError,setBaselineError]=useState(false);
  const sharedStore=store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name);
  const loadBaseline=useCallback(async()=>{
-  setBaselineError(false);
   try{
    const result=await operationDeadline(signal=>supabase.rpc('get_purchase_catalog_baseline' as never,{
     p_store_id:store.id,
    } as never).abortSignal(signal));
    if(result.error)throw result.error;
    setBaseline(result.data as PurchaseBaselineRow[]|null);
+   setBaselineError(false);
   }catch{setBaselineError(true);}
  },[store.id]);
  const hasBaseline=Array.isArray(baseline)&&baseline.length>0;
@@ -98,7 +98,9 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   return()=>{mounted.current=false;window.removeEventListener('focus',refresh);clearInterval(timer);};
  },[reload,store.role]);
  useEffect(()=>{
-  if(sharedStore&&store.role!=='STAFF')void loadBaseline();
+  if(!sharedStore||store.role==='STAFF')return;
+  const timer=window.setTimeout(()=>void loadBaseline(),0);
+  return()=>window.clearTimeout(timer);
  },[sharedStore,store.role,loadBaseline]);
  useEffect(()=>{
   if(!loaded||store.role==='STAFF'||!canData(store,'SUPPLIERS'))return;
