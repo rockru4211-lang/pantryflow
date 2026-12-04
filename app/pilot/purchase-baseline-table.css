@@ -1,0 +1,48 @@
+.purchase-baseline .purchase-baseline-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 8px 0;
+}
+
+.purchase-baseline-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.purchase-baseline-filters input {
+  width: min(100%, 24rem);
+}
+
+.purchase-baseline .purchase-baseline-grid {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  min-width: 48rem;
+}
+
+.purchase-baseline-grid .code,
+.purchase-baseline-grid .price { width: 7rem; }
+.purchase-baseline-grid .category,
+.purchase-baseline-grid .unit { width: 4.5rem; }
+.purchase-baseline-grid .spec,
+.purchase-baseline-grid .date { width: 8rem; }
+
+.purchase-baseline .purchase-baseline-grid :is(th, td) {
+  padding: 6px 10px;
+  text-align: left;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #e7ded5;
+}
+
+.purchase-baseline-grid thead { background: #e8dfd5; }
+.purchase-baseline-grid th[scope="rowgroup"] { background: #f4f1ed; }
+.purchase-baseline .purchase-baseline-grid .purchase-baseline-price {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.purchase-baseline-code { font-variant-numeric: tabular-nums; }
