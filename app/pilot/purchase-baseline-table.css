@@ -34,12 +34,12 @@
   min-width: 48rem;
 }
 
-.purchase-baseline-grid .code,
-.purchase-baseline-grid .price { width: 7rem; }
+.purchase-baseline-grid .code { width: clamp(6rem, 8vw, 9rem); }
+.purchase-baseline-grid .price { width: clamp(7rem, 9vw, 11rem); }
 .purchase-baseline-grid .category,
 .purchase-baseline-grid .unit { width: 4.5rem; }
-.purchase-baseline-grid .spec,
-.purchase-baseline-grid .date { width: 8rem; }
+.purchase-baseline-grid .spec { width: clamp(7rem, 10vw, 12rem); }
+.purchase-baseline-grid .date { width: clamp(8rem, 9vw, 10rem); }
 
 .purchase-baseline .purchase-baseline-grid :is(th, td) {
   height: auto;
@@ -67,6 +67,5 @@
 .purchase-baseline-editor label { display: grid; gap: 4px; }
 .purchase-baseline-editor select { width: 100%; }
 
-.purchase-baseline .price-sheet-scroll { max-width: 78rem; }
 .purchase-baseline-grid .unit { width: 6rem; }
 .purchase-baseline .purchase-baseline-grid thead th { white-space: nowrap; }
