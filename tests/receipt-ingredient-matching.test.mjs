@@ -83,3 +83,14 @@ test('choosing an existing ingredient preserves a manual category and retains th
  assert.equal(chooseReceiptIngredient(manual.lines[0],ingredient,catalog,manual.supplier).category,'待分類');
  assert.equal(chooseReceiptIngredient(draft().lines[0],ingredient,catalog,row.supplier_name).category,'食材');
 });
+
+test('normalized pack notation suggests the same item without mixing pack sizes',()=>{
+ const flour={id:'flour',name:'中筋麵粉 1K',unit:'包',category:'食材',aliases:[]};
+ const other={...flour,id:'large',name:'中筋麵粉 25公斤',unit:'袋'};
+ const catalog={ingredients:[flour,other],bindings:[]};
+ const line={...draft().lines[0],unit:'包',specification:'',product_name:'中筋麵粉 1Kg／包'};
+ assert.deepEqual(searchReceiptIngredients(catalog,'大永',line,line.product_name).map(result=>result.ingredient.id),['flour']);
+ assert.equal(matchReceiptIngredient(catalog,'大永',line),null);
+ const large={...line,unit:'袋',product_name:'中筋麵粉 25Kg／袋'};
+ assert.deepEqual(searchReceiptIngredients(catalog,'大永',large,large.product_name).map(result=>result.ingredient.id),['large']);
+});

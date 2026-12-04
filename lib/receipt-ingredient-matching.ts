@@ -21,6 +21,33 @@ function packageKey(value:string){
  const spec=parsePurchaseSpecification(value);
  return spec?`${Number(spec.quantity)*recipeFactor(spec.unit)}:${recipeUnit(spec.unit)}`:compactText(value);
 }
+// Split a confirmed purchasing basis from the printed name. Keep the outer
+// package in the key so a bag, box and unit-price-by-weight stay distinct.
+function namedPurchaseBasis(name:string,unit:string,specification:string){
+ const label=ingredientLabel(name);
+ const suffix=label.match(/\s*(?:·\s*|[(（]\s*)?(\d+(?:\.\d+)?)\s*(公斤|公克|克|kg|g|k|毫升|公升|ml|cc|l)(?:\s*\/\s*(包|袋|瓶|罐|盒|桶|箱))?\s*[)）]?$/iu);
+ const outer=matchText(unit);
+ const printedOuter=suffix?.[3]||'';
+ if(outer&&printedOuter&&outer!==printedOuter)return null;
+ const printed=suffix?packageKey(suffix[1]+(suffix[2].toLowerCase()==='k'?'kg':suffix[2])):'';
+ const declared=specification?packageKey(specification):'';
+ if(printed&&declared&&printed!==declared)return null;
+ return {name:compactText(suffix?label.slice(0,suffix.index):label),package:declared||printed,unit:outer||printedOuter};
+}
+
+function sameNamedPurchase(ingredient:MatchIngredient,query:string,line:Line,names:string[]){
+ const requested=namedPurchaseBasis(query,line.unit,line.specification);
+ if(!requested?.name||!requested.package||matchText(query).includes('·'))return false;
+ const unit=ingredient.purchase?.unit||ingredient.unit;
+ const spec=ingredient.purchase?.content_quantity
+  ?`${ingredient.purchase.content_quantity}${ingredient.purchase.content_unit||''}`:'';
+ return names.some(name=>{
+  const candidate=namedPurchaseBasis(name,unit,spec);
+  return candidate?.name===requested.name&&candidate.package===requested.package
+   &&(!requested.unit||requested.unit===candidate.unit);
+ });
+}
+
 export function sameReviewedReceiptName(item:MatchIngredient,name:string,unit:string,specification:string){
  if(!item.reviewed_name||![item.reviewed_name,...(item.reviewed_aliases||[])].some(alias=>compactText(alias)===compactText(name)))return false;
  if(unit&&![item.unit,item.purchase?.unit||''].some(value=>matchText(value)===matchText(unit)))return false;
@@ -96,9 +123,10 @@ export function searchReceiptIngredients(catalog:IngredientMatching,supplier:str
   const remembered=vendorNames.get(ingredient.id)||[];
   const names=[ingredientLabel(ingredient.name),...ingredient.aliases,...remembered];
   const exact=[...names,ingredient.canonical_code||'',ingredient.ingredient_code||''].some(name=>compactText(name)===key);
+  const equivalent=!!key&&sameNamedPurchase(ingredient,query,line,names);
   const similar=!!key&&remembered.length>0&&names.some(name=>similarReceiptItemName(name,query));
   const includes=[...names,ingredient.canonical_code||'',ingredient.ingredient_code||''].some(name=>compactText(name).includes(key));
-  return includes||similar?[{ingredient,similar:!exact&&similar,rank:exact?0:similar?1:2}]:[];
+  return includes||similar||equivalent?[{ingredient,similar:!exact&&(similar||equivalent),rank:exact?0:equivalent?1:similar?2:3}]:[];
  });
  const reviewed=candidates.filter(({ingredient})=>sameReviewedReceiptName(ingredient,query,line.unit,line.specification));
  const preferred=reviewed.length===1?reviewed[0].ingredient:undefined;
