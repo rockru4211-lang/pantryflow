@@ -35,12 +35,12 @@ export default function PurchaseBaselineTable({rows}:{rows:PurchaseBaselineRow[]
  return <section className="ingredient-price-sheet purchase-baseline" aria-label="使用中共用品項">
   <div className="purchase-baseline-filters">
    <input type="search" aria-label="搜尋共用品名、品號或規格" placeholder="搜尋品名、品號或規格" value={search} onChange={event=>setSearch(event.target.value)}/>
-   <label>供應商 <select value={supplier} onChange={event=>setSupplier(event.target.value)}>
+   <select aria-label="供應商" value={supplier} onChange={event=>setSupplier(event.target.value)}>
     <option value="">全部供應商</option>{suppliers.map(name=><option key={name}>{name}</option>)}
-   </select></label>
-   <label>品項分類 <select value={category} onChange={event=>setCategory(event.target.value)}>
+   </select>
+   <select aria-label="品項分類" value={category} onChange={event=>setCategory(event.target.value)}>
     <option value="">全部分類</option>{['食材','耗材','酒水'].map(name=><option key={name}>{name}</option>)}
-   </select></label>
+   </select>
   </div>
   <div className="price-sheet-scroll"><table className="purchase-baseline-grid">
    <colgroup>{["code","name","category","spec","unit","price","date"].map(column=><col key={column} className={column}/>)}</colgroup>
