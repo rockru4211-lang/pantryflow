@@ -54,9 +54,6 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
    setBaseline(result.data as PurchaseBaselineRow[]|null);
   }catch{setBaselineError(true);}
  },[store.id]);
- useEffect(()=>{
-  if(sharedStore&&store.role!=='STAFF')void loadBaseline();
- },[sharedStore,store.role,loadBaseline]);
  const hasBaseline=Array.isArray(baseline)&&baseline.length>0;
  const [catalog,setCatalog]=useState<PriceSheetData>(emptyPriceSheet),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[user,setUser]=useState(''),[syncing,setSyncing]=useState(false);
  const [supplierProfiles,setSupplierProfiles]=useState<PriceSupplierProfile[]>([]);
@@ -100,6 +97,9 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   const timer=setInterval(refresh,60000);
   return()=>{mounted.current=false;window.removeEventListener('focus',refresh);clearInterval(timer);};
  },[reload,store.role]);
+ useEffect(()=>{
+  if(sharedStore&&store.role!=='STAFF')void loadBaseline();
+ },[sharedStore,store.role,loadBaseline]);
  useEffect(()=>{
   if(!loaded||store.role==='STAFF'||!canData(store,'SUPPLIERS'))return;
   const controller=new AbortController();
