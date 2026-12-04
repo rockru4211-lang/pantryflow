@@ -43,6 +43,24 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  const [priceView,setPriceView]=useState<'current'|'history'>('current');
  const [baseline,setBaseline]=useState<PurchaseBaselineRow[]|null>();
  const [baselineError,setBaselineError]=useState(false);
+ const [historyHidden,setHistoryHidden]=useState<string[]>();
+ const [showRemoved,setShowRemoved]=useState(false);
+ const [historyError,setHistoryError]=useState('');
+ const [historyBusy,setHistoryBusy]=useState(false);
+ const historyInFlight=useRef(false);
+ async function changeHistory(id?:string,hidden?:boolean){
+  if(historyInFlight.current)return;
+  historyInFlight.current=true;
+  setHistoryBusy(true);setHistoryError('');
+  try{
+   const result=await operationDeadline(signal=>supabase.rpc('purchase_history_visibility' as never,{
+    p_store_id:store.id,...(id?{p_ingredient_id:id,p_hidden:hidden}:{}),
+   } as never).abortSignal(signal));
+   if(result.error||!Array.isArray(result.data))throw result.error||Error('INVALID_HISTORY');
+   setHistoryHidden(result.data as string[]);
+  }catch{setHistoryError(id?'歷史品項變更未確認，請重新同步。':'無法讀取歷史清單狀態。');}
+  finally{historyInFlight.current=false;setHistoryBusy(false);}
+ }
  const sharedStore=store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name);
  const loadBaseline=useCallback(async()=>{
   try{
@@ -171,9 +189,13 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  {tab==='prices'&&sharedStore&&baseline===undefined&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
  {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>setPriceView('current')}>使用中</button>
-  <button type="button" aria-pressed={priceView==='history'} onClick={()=>setPriceView('history')}>歷史紀錄</button>
+  <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void changeHistory();}}>歷史紀錄</button>
  </nav>}
  {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable rows={baseline}/>}
- <div hidden={tab!=='prices'||sharedStore&&(baseline===undefined||hasBaseline&&priceView==='current')}>{user&&<IngredientPriceSheet backoffice={backoffice} countDisplay={countDisplay} posStoreId={store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name)?store.id:undefined} cloudDraft={cloudDraft} key={`${store.id}:${user}`} draftKey={`ingredient-sheet:${store.id}:${user}`} data={catalog} supplierProfiles={supplierProfiles} loaded={loaded} failed={!!error} syncing={syncing} canExport={canExportData(store)} save={save} saveRecipeAlias={saveRecipeAlias} registerLeave={registerLeave}/>}</div>
+ {tab==='prices'&&hasBaseline&&priceView==='history'&&<div className="price-sheet-tabs">
+  <button type="button" disabled={!historyHidden||historyBusy} aria-pressed={showRemoved} onClick={()=>setShowRemoved(value=>!value)}>{showRemoved?'返回歷史清單':'已移除'}</button>
+  {historyError&&<span role="alert">{historyError} <button type="button" onClick={()=>void changeHistory()}>重新同步</button></span>}
+ </div>}
+ <div hidden={tab!=='prices'||sharedStore&&(baseline===undefined||hasBaseline&&priceView==='current')}>{user&&<IngredientPriceSheet historyVisibility={hasBaseline&&historyHidden?{hidden:new Set(historyHidden),showRemoved,busy:historyBusy,change:(id,hidden)=>void changeHistory(id,hidden)}:undefined} backoffice={backoffice} countDisplay={countDisplay} posStoreId={store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name)?store.id:undefined} cloudDraft={cloudDraft} key={`${store.id}:${user}`} draftKey={`ingredient-sheet:${store.id}:${user}`} data={catalog} supplierProfiles={supplierProfiles} loaded={loaded} failed={!!error} syncing={syncing} canExport={canExportData(store)} save={save} saveRecipeAlias={saveRecipeAlias} registerLeave={registerLeave}/>}</div>
  </div></div>;
 }
