@@ -2,10 +2,17 @@
 
 import {Fragment,useState} from 'react';
 import './purchase-baseline-table.css';
+import RecipeRowMenu from './recipe-row-menu';
+import RecipeModal from './recipe-modal';
 
 export type PurchaseBaselineRow={
  source_row:number;
  item_code?:string|null;
+ display_name?:string|null;
+ can_manage?:boolean;
+ archived?:boolean;
+ substitute_row?:number|null;
+ revision?:number;
  supplier_name:string;
  item_name:string;
  category:'食材'|'耗材'|'酒水';
@@ -17,41 +24,108 @@ export type PurchaseBaselineRow={
 
 const money=new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',maximumFractionDigits:4});
 
-export default function PurchaseBaselineTable({rows}:{rows:PurchaseBaselineRow[]}){
+export type BaselineAction='edit'|'substitute'|'archive'|'restore';
+type SaveItem=(row:PurchaseBaselineRow,action:BaselineAction,values?:Record<string,string|number|null>)=>Promise<void>;
+const itemName=(row:PurchaseBaselineRow)=>row.display_name||row.item_name;
+const categories=['食材','耗材','酒水'] as const;
+
+export default function PurchaseBaselineTable({rows,archived=false,save}:{rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
  const [supplier,setSupplier]=useState('');
+ const [editor,setEditor]=useState<{row:PurchaseBaselineRow;action:BaselineAction}|null>(null);
+ const [draft,setDraft]=useState({display_name:'',category:'食材',specification:'',purchase_unit:''});
+ const [replacement,setReplacement]=useState('');
+ const [replacementQuery,setReplacementQuery]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ const [notice,setNotice]=useState('');
+ const visible=rows.filter(row=>!!row.archived===archived);
+ const manageable=visible.some(row=>row.can_manage);
+ const columnCount=manageable?8:7;
+ function open(row:PurchaseBaselineRow,action:BaselineAction){
+  setDraft({display_name:itemName(row),category:row.category,specification:row.specification,purchase_unit:row.purchase_unit});
+  setReplacement(row.substitute_row?.toString()||'');setReplacementQuery('');
+  setError('');setNotice('');setEditor({row,action});
+ }
+ async function submit(){
+  if(!editor||busy)return;
+  setBusy(true);setError('');
+  const {row,action}=editor;
+  try{
+   await save(row,action,action==='edit'?draft:action==='substitute'?{substitute_row:replacement?Number(replacement):null}:undefined);
+   setNotice(action==='archive'?'已移至歷史。':action==='restore'?'已恢復使用。':'已儲存。');setEditor(null);
+  }catch(e){setError(e instanceof Error?e.message:'儲存失敗，請重試。');}
+  finally{setBusy(false);}
+ }
  const [category,setCategory]=useState('');
  const [search,setSearch]=useState('');
  const normalize=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').toLowerCase();
  const query=normalize(search);
- const suppliers=[...new Set(rows.map(row=>row.supplier_name))];
+ const suppliers=[...new Set(visible.map(row=>row.supplier_name))];
  const groups=new Map<string,PurchaseBaselineRow[]>();
- for(const row of rows){
+ for(const row of visible){
   if((supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
-   (query&&!normalize([row.item_name,row.specification,row.item_code].join(' ')).includes(query)))continue;
+   (query&&!normalize([itemName(row),row.item_name,row.specification,row.item_code].join(' ')).includes(query)))continue;
   const group=groups.get(row.supplier_name)||[];
   group.push(row);
   groups.set(row.supplier_name,group);
  }
- return <section className="ingredient-price-sheet purchase-baseline" aria-label="使用中共用品項">
+ const replacementOptions=editor?rows.filter(row=>!row.archived&&row.source_row!==editor.row.source_row&&
+  (String(row.source_row)===replacement||normalize([itemName(row),row.supplier_name,row.item_code].join(' ')).includes(normalize(replacementQuery)))):[];
+ return <section className="ingredient-price-sheet purchase-baseline" aria-label={archived?"移至歷史的共用品項":"使用中共用品項"}>
+  {archived&&<h2>從使用中移至歷史的品項</h2>}
   <div className="purchase-baseline-filters">
    <input type="search" aria-label="搜尋共用品名、品號或規格" placeholder="搜尋品名、品號或規格" value={search} onChange={event=>setSearch(event.target.value)}/>
    <select aria-label="供應商" value={supplier} onChange={event=>setSupplier(event.target.value)}>
     <option value="">全部供應商</option>{suppliers.map(name=><option key={name}>{name}</option>)}
    </select>
    <select aria-label="品項分類" value={category} onChange={event=>setCategory(event.target.value)}>
-    <option value="">全部分類</option>{['食材','耗材','酒水'].map(name=><option key={name}>{name}</option>)}
+    <option value="">全部分類</option>{categories.map(name=><option key={name}>{name}</option>)}
    </select>
   </div>
   <div className="price-sheet-scroll"><table className="purchase-baseline-grid">
-   <colgroup>{["code","name","category","spec","unit","price","date"].map(column=><col key={column} className={column}/>)}</colgroup>
-   <thead><tr>{['品號','貨單品名','分類','規格','進貨單位','清單進價','進貨日期'].map(label=><th key={label}>{label}</th>)}</tr></thead>
+   <colgroup>{["code","name","category","spec","unit","price","date",...(manageable?["actions"]:[])].map(column=><col key={column} className={column}/>)}</colgroup>
+   <thead><tr>{['品號','貨單品名','分類','規格','進貨單位','進價','進貨日期',...(manageable?['操作']:[])].map(label=><th key={label}>{label}</th>)}</tr></thead>
    <tbody>{[...groups].map(([name,items])=><Fragment key={name}>
-    <tr><th scope="rowgroup" colSpan={7}>{name}</th></tr>
-    {items.map(row=><tr key={row.source_row} className="ingredient-baseline-row">
-     <td className="purchase-baseline-code">{row.item_code||<small>待對應</small>}</td><td>{row.item_name}</td><td>{row.category}</td><td>{row.specification||'—'}</td><td>{row.purchase_unit||'待補'}</td>
+    <tr><th scope="rowgroup" colSpan={columnCount}>{name}</th></tr>
+    {items.map(row=>{
+     const substitute=rows.find(candidate=>candidate.source_row===row.substitute_row);
+     return <tr key={row.source_row} className="ingredient-baseline-row">
+     <td className="purchase-baseline-code">{row.item_code||<small>待對應</small>}</td><td>{itemName(row)}
+      {row.display_name&&row.display_name!==row.item_name&&<small className="purchase-baseline-detail">貨單品名 {row.item_name}</small>}
+      {substitute&&<small className="purchase-baseline-detail">替代品 {itemName(substitute)} · {substitute.supplier_name}{substitute.archived?'（已移至歷史）':''}</small>}
+     </td><td>{row.category}</td><td>{row.specification||'—'}</td><td>{row.purchase_unit||'待補'}</td>
      <td className="purchase-baseline-price">{row.listed_price===null?'待補':money.format(row.listed_price)}</td><td>{row.listed_purchase_date||'—'}</td>
-    </tr>)}
-   </Fragment>)}{!groups.size&&<tr><td colSpan={7}>沒有符合的品項。</td></tr>}</tbody>
+     {manageable&&<td>{row.can_manage&&<RecipeRowMenu label={`${itemName(row)} 的操作`}>
+      {archived?<button type="button" onClick={()=>open(row,'restore')}>恢復使用</button>:<>
+       <button type="button" onClick={()=>open(row,'edit')}>編輯品項</button>
+       <button type="button" onClick={()=>open(row,'substitute')}>設定替代品</button>
+       <button type="button" className="text-red-700" onClick={()=>open(row,'archive')}>移至歷史</button>
+      </>}
+     </RecipeRowMenu>}</td>}
+    </tr>;})}
+   </Fragment>)}{!groups.size&&<tr><td colSpan={columnCount}>沒有符合的品項。</td></tr>}</tbody>
   </table></div>
+  {notice&&<p role="status">{notice}</p>}
+  {editor&&<RecipeModal title={{edit:'編輯品項',substitute:'設定替代品',archive:'移至歷史',restore:'恢復使用'}[editor.action]} className="ingredient-compact-modal" busy={busy} onClose={()=>setEditor(null)}>
+   <form className="purchase-baseline-editor" onSubmit={event=>{event.preventDefault();void submit();}}>
+    <strong>{itemName(editor.row)} · {editor.row.supplier_name}</strong>
+    {editor.action==='edit'&&<>
+     <label>顯示品名<input required maxLength={300} data-initial-focus value={draft.display_name} onChange={event=>setDraft({...draft,display_name:event.target.value})}/></label>
+     <label>分類<select value={draft.category} onChange={event=>setDraft({...draft,category:event.target.value})}>{categories.map(category=><option key={category}>{category}</option>)}</select></label>
+     <label>規格<input maxLength={500} value={draft.specification} onChange={event=>setDraft({...draft,specification:event.target.value})}/></label>
+     <label>進貨單位<input maxLength={80} value={draft.purchase_unit} onChange={event=>setDraft({...draft,purchase_unit:event.target.value})}/></label>
+    </>}
+    {editor.action==='substitute'&&<>
+     <label>搜尋替代品<input type="search" data-initial-focus value={replacementQuery} onChange={event=>setReplacementQuery(event.target.value)}/></label>
+     <label>替代品<select value={replacement} onChange={event=>setReplacement(event.target.value)}>
+      <option value="">無替代品</option>{replacementOptions.map(row=><option key={row.source_row} value={row.source_row}>{[itemName(row),row.supplier_name,row.specification,row.purchase_unit,row.item_code].filter(Boolean).join(' · ')}</option>)}
+     </select></label>
+    </>}
+    {editor.action==='archive'&&<p>此品項會從兩店共用的「使用中」移至「歷史紀錄」，可隨時恢復。</p>}
+    {error&&<p role="alert">{error}</p>}
+    <footer className="ingredient-compact-footer"><button type="button" disabled={busy} onClick={()=>setEditor(null)}>取消</button>
+     <button type="submit" disabled={busy}>{busy?'儲存中…':editor.action==='archive'?'確認移至歷史':editor.action==='restore'?'確認恢復':'儲存'}</button></footer>
+   </form>
+  </RecipeModal>}
  </section>;
 }

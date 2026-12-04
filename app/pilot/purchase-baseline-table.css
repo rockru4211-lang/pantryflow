@@ -60,3 +60,13 @@
   font-variant-numeric: tabular-nums;
 }
 .purchase-baseline-code { font-variant-numeric: tabular-nums; }
+
+.purchase-baseline-grid .actions { width: 4.5rem; }
+.purchase-baseline-detail { display: block; color: var(--beape-muted); }
+.purchase-baseline-editor { display: grid; gap: 10px; }
+.purchase-baseline-editor label { display: grid; gap: 4px; }
+.purchase-baseline-editor select { width: 100%; }
+
+.purchase-baseline .price-sheet-scroll { max-width: 78rem; }
+.purchase-baseline-grid .unit { width: 6rem; }
+.purchase-baseline .purchase-baseline-grid thead th { white-space: nowrap; }
