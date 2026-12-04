@@ -140,7 +140,7 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
   return tab==='removed'||tab==='all'&&!historicalIds.has(group.rows[0].id)||(tab!=='all'&&(tab==='history')===(sheetHistory(group)||offer?.supplier.active===false));
  };
  const scopedGroups=pendingTab?[]:groups.filter(group=>{
-  if(historyVisibility&&historyVisibility.hidden.has(group.rows[0].id)!==historyVisibility.showRemoved)return false;
+  if(historyVisibility&&group.rows.some(row=>historyVisibility.hidden.has(row.id))!==historyVisibility.showRemoved)return false;
   if(!desktopFilters&&category&&!group.rows.some(row=>baselineCategory(row)===category))return false;
   const offers=supplierIndex.get(group.key)||[];
   const matches=offers.filter(offer=>matchesPriceType(group.rows[0],offer)&&matchesTab(group,offer));
@@ -571,7 +571,7 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
    {historyVisibility&&!historyVisibility.showRemoved&&data.can_price&&selectedGroups.length>0&&
     <button type="button" disabled={!canWrite||!!editCount||historyVisibility.busy} onClick={async()=>{
      const ids=selectedGroups.map(group=>group.rows[0].id);
-     if(!window.confirm(`從本店歷史清單刪除所選的 ${ids.length} 個品項？各品項的供應商列會一起移除，可到「已移除」恢復。`))return;
+     if(!window.confirm(`從兩店共用的歷史清單刪除所選的 ${ids.length} 個品項？各品項的供應商列會一起移除，可到「已移除」恢復。`))return;
      const submitted=new Set(selected);
      if(await historyVisibility.removeSelected(ids))setSelected(old=>old.filter(key=>!submitted.has(key)));
     }}>刪除所選（{selectedGroups.length}）</button>}
@@ -667,8 +667,9 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
    disabled={!canWrite||!!editCount||historyVisibility.busy}
    onClick={()=>{
     const hide=!historyVisibility.showRemoved;
-    if(hide&&!window.confirm(`從本店歷史清單移除「${name}」？所有供應商列會一併隱藏。貨單及庫存紀錄保留，可在「已移除」恢復。`))return;
-    historyVisibility.change(group.rows[0].id,hide);
+    if(hide&&!window.confirm(`從兩店共用的歷史清單移除「${name}」？所有供應商列會一併隱藏。貨單及庫存紀錄保留，可在「已移除」恢復。`))return;
+    const id=hide?group.rows[0].id:group.rows.find(member=>historyVisibility.hidden.has(member.id))?.id;
+    if(id)historyVisibility.change(id,hide);
    }}>{historyVisibility.showRemoved?'恢復到歷史清單':'從歷史清單刪除'}</button>}
   {desktopReading&&directAction}
 
