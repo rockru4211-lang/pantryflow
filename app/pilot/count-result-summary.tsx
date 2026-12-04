@@ -8,7 +8,7 @@ import type {CountResult} from "@/lib/count-flow";
 
 type Item=Pick<CountResult,"product_id"|"zone_id"|"zone"|"name"|"unit"|"supplier"> & {quantity?:number};
 type DetailRow=CountResult & {edit_revision?:number};
-type Draft={id:string;revision:number;originalQuantity:number;originalUnit:string;quantity:string;unit:string};
+type Draft={id:string;product:string;zone:string;revision:number;originalQuantity:number|undefined;originalUnit:string;quantity:string;unit:string};
 const commonUnits=["克","公斤","毫升","公升","個","支","隻","片","顆","包","袋","盒","瓶","罐","箱","份"];
 type Result={rows:DetailRow[];missing:Item[];fresh:string[];waiting:{product:string;zone:string}[];removed:string[];editable:boolean};
 type Action="read"|"waiting"|"remove";
@@ -22,9 +22,14 @@ export default function CountResultSummary({sessionId,storeName,onChanged,review
  const [open,setOpen]=useState(showDetails?"盤點明細":""),[confirm,setConfirm]=useState<Item>();
  useEffect(()=>{let live=true;request(sessionId,"read").then(result=>{if(live){setData(result);setNotice("");}}).catch(()=>{if(live)setNotice("盤點結果讀取失敗");});return()=>{live=false;};},[sessionId,reload]);
  const [drafts,setDrafts]=useState<Record<string,Draft>|null>(null);
- function beginEdit(rows:DetailRow[]){
-  setNotice("");setOpen("盤點明細");
-  setDrafts(Object.fromEntries(rows.map(row=>[row.id,{id:row.id,revision:row.edit_revision??0,originalQuantity:row.quantity,originalUnit:row.unit,quantity:String(row.quantity),unit:row.unit}])));
+ function beginEdit(label:string,rows:Item[]){
+  setNotice("");setOpen(label);
+  setDrafts(Object.fromEntries(rows.map(row=>{
+   const entry=row as Partial<DetailRow>;
+   return [row.zone_id+row.product_id,{id:entry.id??"",product:row.product_id,zone:row.zone_id,
+    revision:entry.edit_revision??0,originalQuantity:row.quantity,originalUnit:row.unit,
+    quantity:row.quantity==null?"":String(row.quantity),unit:row.unit}];
+  })));
  }
  function changeDraft(id:string,patch:Partial<Pick<Draft,"quantity"|"unit">>){
   setDrafts(current=>current?{...current,[id]:{...current[id],...patch}}:null);
@@ -33,12 +38,13 @@ export default function CountResultSummary({sessionId,storeName,onChanged,review
   if(!drafts||busy)return;
   const changes=[];
   for(const row of Object.values(drafts)){
+   if(row.originalQuantity==null&&!row.quantity.trim()&&row.unit===row.originalUnit)continue;
    const quantity=Number(row.quantity);
    if(!row.quantity.trim()||!Number.isFinite(quantity)||quantity<0){
     setNotice("請填寫大於或等於 0 的數量。");return;
    }
    if(quantity!==row.originalQuantity||row.unit!==row.originalUnit)
-    changes.push({id:row.id,revision:row.revision,quantity,unit:row.unit});
+    changes.push({id:row.id||null,product:row.product,zone:row.zone,revision:row.revision,quantity,unit:row.unit});
   }
   if(!changes.length){setDrafts(null);setNotice("");return;}
   setBusy(true);setNotice("");
@@ -73,25 +79,25 @@ export default function CountResultSummary({sessionId,storeName,onChanged,review
  ];
  return <section className="count-result-list">{groups.map(({label,value,items},index)=><div key={label}>
   <div className="result-tools"><button disabled={drafts!==null} className="result-heading" aria-expanded={open===label} onClick={()=>setOpen(open===label?"":label)}><strong>{label}</strong><span>{value}{open===label?<ChevronDown size={17} aria-hidden/>:<ChevronRight size={17} aria-hidden/>}</span></button>
-   {label==="盤點明細"&&data.editable&&countedStock.length>0&&<div className="result-edit-tools print-hidden">
-    {drafts?<><button type="button" disabled={busy} onClick={()=>{setDrafts(null);setNotice("");}}>取消</button><button type="button" disabled={busy} className="result-save" onClick={()=>void saveDetails()}>{busy?"儲存中":"儲存"}</button></>:<button type="button" disabled={busy} onClick={()=>beginEdit(countedStock)}>編輯</button>}
+   {index!==2&&data.editable&&items.length>0&&(!drafts||open===label)&&<div className="result-edit-tools print-hidden">
+    {drafts?<><button type="button" disabled={busy} onClick={()=>{setDrafts(null);setNotice("");}}>取消</button><button type="button" disabled={busy} className="result-save" onClick={()=>void saveDetails()}>{busy?"儲存中":"儲存"}</button></>:<button type="button" disabled={busy} onClick={()=>beginEdit(label,items)}>編輯</button>}
    </div>}
   </div>
   {open===label&&<div>{items.length===0&&<p className="shell-note">沒有符合的品項</p>}{items.map(item=>{
    const source=[item.zone,item.supplier?.trim()||"未設定供應商"].filter(Boolean).join(" · ");
-   if(label==="盤點明細"){
-    const id=(item as DetailRow).id;
+   if(label==="盤點明細"||drafts){
+    const id=item.zone_id+item.product_id;
     const draft=drafts?.[id];
     return <article className="result-item result-stock-row" key={item.zone_id+item.product_id}>
      <strong>{item.name}</strong>{draft?<div className="result-edit-fields">
-      <input type="number" min="0" step="any" inputMode="decimal" aria-label={item.name+" 實盤數量"} value={draft.quantity} disabled={busy} onChange={e=>changeDraft(id,{quantity:e.target.value})}/>
+      <input placeholder="未盤" type="number" min="0" step="any" inputMode="decimal" aria-label={item.name+" 實盤數量"} value={draft.quantity} disabled={busy} onChange={e=>changeDraft(id,{quantity:e.target.value})}/>
       <select aria-label={item.name+" 盤點單位"} value={draft.unit} disabled={busy} onChange={e=>changeDraft(id,{unit:e.target.value})}>
        {[...new Set([draft.originalUnit,...commonUnits,...data.rows.map(row=>row.unit)])].map(unit=><option key={unit}>{unit}</option>)}
       </select></div>:<span>{item.quantity} {item.unit}</span>}
-     <small>{source}</small>
+     <small>{source}{index<2&&draft&&Number(draft.quantity)>0?" · 儲存後移至盤點明細":""}</small>
     </article>;
    }
-   const removed=data.removed.includes(item.product_id),waiting=data.waiting.some(w=>w.product===item.product_id&&w.zone===item.zone_id);
+   const removed=data.removed.includes(item.product_id),waiting=!(Number(item.quantity)>0)&&data.waiting.some(w=>w.product===item.product_id&&w.zone===item.zone_id);
    return <article className="result-item" key={item.zone_id+item.product_id}><strong>{item.name}</strong><small>{source} · {item.quantity==null?"未盤":item.quantity+" "+item.unit}{removed?" · 已從本店盤點表移除":waiting?" · 待進貨":""}</small>
    {index<2&&(item.quantity==null||item.quantity===0)&&data.editable&&!removed&&<div><button className="result-remove" disabled={busy||positive.has(item.product_id)} onClick={()=>setConfirm(item)}>刪除</button> <button disabled={busy||waiting} onClick={()=>void apply("waiting",item)}>{waiting?"待進貨":"用完待進貨"}</button></div>}</article>;
   })}{index===3&&!drafts&&<div className="shell-button-stack print-hidden">{(["xlsx","csv"] as const).map(format=><button key={format} className="shell-secondary" onClick={()=>void downloadCountFile(sessionId,data.rows,false,format,data.missing).catch(()=>setNotice("匯出失敗，請重試。"))}>匯出 {format.toUpperCase()}</button>)}<button className="shell-secondary" onClick={()=>window.print()}>列印／另存 PDF</button></div>}</div>}</div>)}{feedback}{review}
