@@ -8,6 +8,7 @@ import RecipeModal from './recipe-modal';
 export type PurchaseBaselineRow={
  source_row:number;
  item_code?:string|null;
+ legacy_item_code?:string|null;
  display_name?:string|null;
  can_manage?:boolean;
  archived?:boolean;
@@ -64,13 +65,13 @@ export default function PurchaseBaselineTable({rows,archived=false,save}:{rows:P
  const groups=new Map<string,PurchaseBaselineRow[]>();
  for(const row of visible){
   if((supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
-   (query&&!normalize([itemName(row),row.item_name,row.specification,row.item_code].join(' ')).includes(query)))continue;
+   (query&&!normalize([itemName(row),row.item_name,row.specification,row.item_code,row.legacy_item_code].join(' ')).includes(query)))continue;
   const group=groups.get(row.supplier_name)||[];
   group.push(row);
   groups.set(row.supplier_name,group);
  }
  const replacementOptions=editor?rows.filter(row=>!row.archived&&row.source_row!==editor.row.source_row&&
-  (String(row.source_row)===replacement||normalize([itemName(row),row.supplier_name,row.item_code].join(' ')).includes(normalize(replacementQuery)))):[];
+  (String(row.source_row)===replacement||normalize([itemName(row),row.supplier_name,row.item_code,row.legacy_item_code].join(' ')).includes(normalize(replacementQuery)))):[];
  return <section className="ingredient-price-sheet purchase-baseline" aria-label={archived?"移至歷史的共用品項":"使用中共用品項"}>
   {archived&&<h2>從使用中移至歷史的品項</h2>}
   <div className="purchase-baseline-filters">
@@ -90,7 +91,7 @@ export default function PurchaseBaselineTable({rows,archived=false,save}:{rows:P
     {items.map(row=>{
      const substitute=rows.find(candidate=>candidate.source_row===row.substitute_row);
      return <tr key={row.source_row} className="ingredient-baseline-row">
-     <td className="purchase-baseline-code">{row.item_code||<small>待對應</small>}</td><td>{itemName(row)}
+     <td className="purchase-baseline-code">{row.item_code||<small>待對應</small>}{row.legacy_item_code&&row.legacy_item_code!==row.item_code&&<small className="purchase-baseline-detail">原 {row.legacy_item_code}</small>}</td><td>{itemName(row)}
       {row.display_name&&row.display_name!==row.item_name&&<small className="purchase-baseline-detail">貨單品名 {row.item_name}</small>}
       {substitute&&<small className="purchase-baseline-detail">替代品 {itemName(substitute)} · {substitute.supplier_name}{substitute.archived?'（已移至歷史）':''}</small>}
      </td><td>{row.category}</td><td>{row.specification||'—'}</td><td>{row.purchase_unit||'待補'}</td>
