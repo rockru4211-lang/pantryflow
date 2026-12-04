@@ -10,6 +10,7 @@ import CodeManagement from './code-management';
 import {SupplyRecords,PriceChanges} from './ingredient-hub-records';
 import './code-management.css';
 import IngredientPriceSheet from './ingredient-price-sheet';
+import PurchaseBaselineTable,{type PurchaseBaselineRow} from './purchase-baseline-table';
 import {coalescedRead} from '@/lib/coalesced-read';
 import {recipeAliasUpdate,usageNamesError,type IngredientUsageNames} from '@/lib/ingredient-usage-names';
 import {operationDeadline} from '@/lib/operation-deadline';
@@ -39,6 +40,24 @@ function priceReadError(error:unknown,status?:number){
 export default function IngredientPricesWorkspace(props:Props){return <IngredientSession key={props.store.id} {...props}/>;}
 function IngredientSession({store,onBack,registerLeave,initialTab='prices',backoffice=false}:Props){
  const [tab,setTab]=useState<string>(initialTab);
+ const [priceView,setPriceView]=useState<'current'|'history'>('current');
+ const [baseline,setBaseline]=useState<PurchaseBaselineRow[]|null>();
+ const [baselineError,setBaselineError]=useState(false);
+ const sharedStore=store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name);
+ const loadBaseline=useCallback(async()=>{
+  setBaselineError(false);
+  try{
+   const result=await operationDeadline(signal=>supabase.rpc('get_purchase_catalog_baseline' as never,{
+    p_store_id:store.id,
+   } as never).abortSignal(signal));
+   if(result.error)throw result.error;
+   setBaseline(result.data as PurchaseBaselineRow[]|null);
+  }catch{setBaselineError(true);}
+ },[store.id]);
+ useEffect(()=>{
+  if(sharedStore&&store.role!=='STAFF')void loadBaseline();
+ },[sharedStore,store.role,loadBaseline]);
+ const hasBaseline=Array.isArray(baseline)&&baseline.length>0;
  const [catalog,setCatalog]=useState<PriceSheetData>(emptyPriceSheet),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[user,setUser]=useState(''),[syncing,setSyncing]=useState(false);
  const [supplierProfiles,setSupplierProfiles]=useState<PriceSupplierProfile[]>([]);
  const [countDisplay,setCountDisplay]=useState<ReadonlyMap<string,CountDisplay>>();
@@ -147,6 +166,12 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  {!loaded&&(!error||syncing)&&tab!=='prices'&&tab!=='codes'&&<p role="status">讀取紀錄中…</p>}
  <div hidden={tab!=='supply'}>{loaded&&<SupplyRecords data={catalog} save={save} disabled={!!error}/>}</div>
  {tab==='changes'&&loaded&&<PriceChanges data={catalog}/>}
- <div hidden={tab!=='prices'}>{user&&<IngredientPriceSheet backoffice={backoffice} countDisplay={countDisplay} posStoreId={store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name)?store.id:undefined} cloudDraft={cloudDraft} key={`${store.id}:${user}`} draftKey={`ingredient-sheet:${store.id}:${user}`} data={catalog} supplierProfiles={supplierProfiles} loaded={loaded} failed={!!error} syncing={syncing} canExport={canExportData(store)} save={save} saveRecipeAlias={saveRecipeAlias} registerLeave={registerLeave}/>}</div>
+ {tab==='prices'&&sharedStore&&baseline===undefined&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
+ {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
+  <button type="button" aria-pressed={priceView==='current'} onClick={()=>setPriceView('current')}>使用中</button>
+  <button type="button" aria-pressed={priceView==='history'} onClick={()=>setPriceView('history')}>歷史紀錄</button>
+ </nav>}
+ {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable rows={baseline}/>}
+ <div hidden={tab!=='prices'||sharedStore&&(baseline===undefined||hasBaseline&&priceView==='current')}>{user&&<IngredientPriceSheet backoffice={backoffice} countDisplay={countDisplay} posStoreId={store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name)?store.id:undefined} cloudDraft={cloudDraft} key={`${store.id}:${user}`} draftKey={`ingredient-sheet:${store.id}:${user}`} data={catalog} supplierProfiles={supplierProfiles} loaded={loaded} failed={!!error} syncing={syncing} canExport={canExportData(store)} save={save} saveRecipeAlias={saveRecipeAlias} registerLeave={registerLeave}/>}</div>
  </div></div>;
 }
