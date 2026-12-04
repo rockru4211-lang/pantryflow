@@ -17,7 +17,7 @@ import {recipeUnit} from '@/lib/recipe-model';
 import {distinctCountName,groupStockRows,stockCategory,uniqueItemName,type CountDisplay} from '@/lib/backoffice-stock-display';
 import './ingredient-price-sheet.css';
 import './backoffice-stock-display.css';
-type HistoryVisibility={hidden:ReadonlySet<string>;showRemoved:boolean;busy:boolean;change:(id:string,hidden:boolean)=>void};
+type HistoryVisibility={hidden:ReadonlySet<string>;showRemoved:boolean;busy:boolean;change:(id:string,hidden:boolean)=>void;removeSelected:(ids:string[])=>Promise<boolean>};
 type Props={historyVisibility?:HistoryVisibility;backoffice?:boolean;countDisplay?:ReadonlyMap<string,CountDisplay>;posStoreId?:string;supplierProfiles?:PriceSupplierProfile[];cloudDraft?:{read:()=>Promise<{token:string;edits:Record<string,PriceSheetEdit>}|null>;save:(edits:Record<string,PriceSheetEdit>,expected:string|null,token:string)=>Promise<{token:string}>};saveRecipeAlias?:(id:string,alias:string,previous:string|undefined,requestId:string)=>Promise<void>;data:PriceSheetData;loaded:boolean;failed:boolean;syncing?:boolean;canExport:boolean;draftKey:string;save:(action:string,data:Record<string,unknown>,requestId:string)=>Promise<void>;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void};
 const money=(v:number|null|undefined)=>v==null?'':`NT$ ${v.toLocaleString('zh-TW',{maximumFractionDigits:6})}`;
 const date=(v?:string|null)=>v&&!Number.isNaN(Date.parse(v))?new Date(v).toLocaleDateString('sv-SE',{timeZone:'Asia/Taipei'}).replaceAll('-','/') :'';
@@ -568,6 +568,13 @@ export default function IngredientPriceSheet({data=emptyPriceSheet,supplierProfi
  <div className="price-sheet-controls">
   <nav className="price-sheet-tabs" aria-label="食材範圍">{[['common','常用食材'],['history','歷史食材'],['all','全部'],['pending','待確認']].map(([value,label])=><button key={value} disabled={busy} aria-pressed={tab===value} onClick={()=>switchTab(value)}>{label}</button>)}</nav>
   <div className="price-baseline-actions">
+   {historyVisibility&&!historyVisibility.showRemoved&&data.can_price&&selectedGroups.length>0&&
+    <button type="button" disabled={!canWrite||!!editCount||historyVisibility.busy} onClick={async()=>{
+     const ids=selectedGroups.map(group=>group.rows[0].id);
+     if(!window.confirm(`從本店歷史清單刪除所選的 ${ids.length} 個品項？各品項的供應商列會一起移除，可到「已移除」恢復。`))return;
+     const submitted=new Set(selected);
+     if(await historyVisibility.removeSelected(ids))setSelected(old=>old.filter(key=>!submitted.has(key)));
+    }}>刪除所選（{selectedGroups.length}）</button>}
    {backoffice&&canEditList&&selectedGroups.length>1&&<button type="button" disabled={!canWrite||!!editCount} aria-haspopup="dialog" onClick={openDuplicateRemoval}>合併同品項</button>}
    {canEditList&&archiveSelection.length>0&&<button type="button" disabled={!canWrite||!!editCount} onClick={()=>classify(archiveSelection,true)}>移至歷史食材</button>}
    {canEditList&&restoreSelection.length>0&&<button type="button" disabled={!canWrite||!!editCount} onClick={()=>classify(restoreSelection,false)}>恢復常用</button>}
