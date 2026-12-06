@@ -26,14 +26,28 @@ export default function PersonFunctionSettings({person,stores,storeId,management
  const [onboarding,setOnboarding]=useState<OnboardingGrant>();
  const onboardingChanged=!!onboarding&&onboarding.saved!==onboarding.enabled;
  const settingsChanged=JSON.stringify(draft)!==JSON.stringify(initial(person,stores));
- const changed=settingsChanged||onboardingChanged;
+ const [sign,setSign]=useState<{old:boolean;value:boolean}>();
+ const [signError,setSignError]=useState(false);
+ const target=person?.user_id;
+ useEffect(()=>{
+   let live=true;
+   if(target)void supabase.rpc('beape_signer_setting',{p_user_id:target}).then(({data,error})=>{
+     if(!live)return;
+     setSignError(!!error);
+     setSign(typeof data==='boolean'?{old:data,value:data}:undefined);
+   });
+   return ()=>{live=false;};
+ },[target]);
+ const signChanged=!!sign&&sign.old!==sign.value;
+ const changed=settingsChanged||onboardingChanged||signChanged;
  const listed=[...new Map([...stores,...(person?.stores||[])].map(s=>[s.id,s])).values()];
  useEffect(()=>{if(!changed||receipt)return;const warn=(e:BeforeUnloadEvent)=>e.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[changed,receipt]);
  const close=()=>{if(lock.current||busy)return;if(changed&&!receipt&&!window.confirm('尚未儲存，確定捨棄修改？'))return;onClose();};
  const update=<K extends keyof Draft>(key:K,value:Draft[K])=>setDraft(d=>({...d,[key]:value}));
  const toggleFunction=(fn:WorkFunction)=>update('functions',draft.functions.includes(fn)?draft.functions.filter(f=>f!==fn):[...draft.functions,fn]);
  async function save(){
-  if(lock.current||(!editable&&!onboardingChanged))return;
+  if(signChanged&&sign?.value&&!draft.functions.includes('MANAGE')){setError('請先確認此人具備門店管理權限。');return;}
+  if(lock.current||(!editable&&!onboardingChanged&&!signChanged))return;
   if(!person&&!/^\d{6}$/.test(pin)){setError('請輸入 6 位數字 PIN。');return;}
   const selected=Object.entries(draft.stores).map(([store_id,access_mode])=>({store_id,access_mode}));
   if((!person||settingsChanged)&&(!draft.name.trim()||!selected.length||!draft.functions.some(f=>f==='FIELD'||f==='OFFICE')||!draft.stores[draft.defaultStore])){setError('請填寫姓名、至少一家門市與一項作業功能。');return;}
@@ -43,7 +57,9 @@ export default function PersonFunctionSettings({person,stores,storeId,management
   try{
    if(person){
     const settings={...payload,p_features:draft.features as Json,p_features_revision:person.data_access_revision||0,p_request_id:attempt.current!.id};
-    const r=await operationDeadline(signal=>(onboardingChanged&&onboarding
+    const r=await operationDeadline(signal=>(signChanged&&sign
+      ? supabase.rpc('save_beape_signer',{p_user_id:person.user_id,p_sign:sign.value,p_prior:sign.old,p_open:onboarding?.enabled??false,p_old_open:onboarding?.saved??false,...(settingsChanged?{p_settings:settings}:{})})
+      : onboardingChanged&&onboarding
       ? supabase.rpc('save_beape_onboarding_grant',{p_user_id:person.user_id,p_enabled:onboarding.enabled,p_previous:onboarding.saved,...(settingsChanged?{p_settings:settings}: {})})
       : supabase.rpc('save_person_settings',settings)).abortSignal(signal));
     if(r.error)throw r.error;if(!(r.data as unknown as {saved:boolean})?.saved)throw Error('SAVE_UNCONFIRMED');
@@ -73,6 +89,8 @@ export default function PersonFunctionSettings({person,stores,storeId,management
    {person?.is_removed?<section><h3>{person.display_name}・已停用</h3><p>此人員已停止登入，歷史作業紀錄保留。</p></section>:removing&&person?<PersonRemoval person={person} storeId={storeId} onCancel={()=>setRemoving(false)} onBusyChange={setBusy} onRemoved={async()=>{await onSaved('removed');onClose();}}/>:<>
     {person&&<div className="person-profile-heading"><span className="partner-avatar">{person.display_name.trim().slice(0,1)}</span><strong>{person.display_name}</strong></div>}
     {person&&initialMode==='edit'&&<PersonOnboardingPermissions userId={person.user_id} disabled={busy} grant={onboarding} onChange={setOnboarding}/>}
+    {sign&&<label className="function-option"><input type="checkbox" disabled={busy} checked={sign.value} onChange={e=>setSign({...sign,value:e.target.checked})}/><span><strong>雇主代表簽署</strong><small>限公司正式授權主管。依有效門店管理權限同步，調店後適用新管理門店。請按儲存生效。</small></span></label>}
+    {signError&&<p role="alert">無法讀取簽署授權，請重新開啟人員設定。</p>}
     <label className="people-field">姓名<input value={draft.name} maxLength={64} disabled={disabled} onChange={e=>update('name',e.target.value)}/></label>
 
     <fieldset className="people-access"><legend>可操作門市</legend>{listed.map(s=><div className="people-access-row" key={s.id}><label><input type="checkbox" checked={!!draft.stores[s.id]} disabled={disabled||!stores.some(x=>x.id===s.id)} onChange={e=>{const next={...draft.stores};if(e.target.checked)next[s.id]='EDIT';else delete next[s.id];setDraft(d=>({...d,stores:next,defaultStore:next[d.defaultStore]?d.defaultStore:Object.keys(next)[0]||''}));}}/><strong>{s.name}</strong></label>{draft.stores[s.id]&&<select aria-label={`${s.name}操作權限`} value={draft.stores[s.id]} disabled={disabled} onChange={e=>update('stores',{...draft.stores,[s.id]:e.target.value as 'EDIT'|'VIEW'})}><option value="EDIT">可操作</option><option value="VIEW">僅查看</option></select>}</div>)}</fieldset>
@@ -86,6 +104,6 @@ export default function PersonFunctionSettings({person,stores,storeId,management
 
    </>}
   </div>
-  <footer><div className="people-save-actions"><button type="button" className="shell-secondary" disabled={busy} onClick={close}>取消</button>{(editable||onboardingChanged)&&!removing&&!person?.is_removed&&<button type="button" className="shell-primary" disabled={busy||(!!person&&!changed)} onClick={()=>void save()}>{busy?'儲存中…':receipt?'儲存 PIN':'儲存'}</button>}</div>{!receipt&&!removing&&(person?.can_remove&&!person.is_owner&&<div className="person-remove-entry"><button type="button" className="people-remove" disabled={busy||changed} onClick={()=>{setError('');setRemoving(true);}}><Trash2/>停用人員</button>{changed&&<small>請先儲存或捨棄目前修改，再停用人員。</small>}</div>)}</footer>
+  <footer><div className="people-save-actions"><button type="button" className="shell-secondary" disabled={busy} onClick={close}>取消</button>{(editable||onboardingChanged||signChanged)&&!removing&&!person?.is_removed&&<button type="button" className="shell-primary" disabled={busy||(!!person&&!changed)} onClick={()=>void save()}>{busy?'儲存中…':receipt?'儲存 PIN':'儲存'}</button>}</div>{!receipt&&!removing&&(person?.can_remove&&!person.is_owner&&<div className="person-remove-entry"><button type="button" className="people-remove" disabled={busy||changed} onClick={()=>{setError('');setRemoving(true);}}><Trash2/>停用人員</button>{changed&&<small>請先儲存或捨棄目前修改，再停用人員。</small>}</div>)}</footer>
  </section></WorkspaceEditDialog>;
 }
