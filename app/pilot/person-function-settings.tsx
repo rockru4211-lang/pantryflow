@@ -26,19 +26,20 @@ export default function PersonFunctionSettings({person,stores,storeId,management
  const [onboarding,setOnboarding]=useState<OnboardingGrant>();
  const onboardingChanged=!!onboarding&&onboarding.saved!==onboarding.enabled;
  const settingsChanged=JSON.stringify(draft)!==JSON.stringify(initial(person,stores));
- const [sign,setSign]=useState<{old:boolean;value:boolean}>();
+ const [sign,setSign]=useState<{id:string;name:string;prior:boolean;enabled:boolean}[]>([]);
  const [signStatus,setSignStatus]=useState<'loading'|'error'|'restricted'|'ready'>('loading');
  const target=person?.user_id;
  useEffect(()=>{
    let live=true;
-   if(target)void supabase.rpc('beape_signer_setting',{p_user_id:target}).then(({data,error})=>{
+   if(target)void supabase.rpc('store_signer_settings',{p_user_id:target}).then(({data,error})=>{
      if(!live)return;
-     setSignStatus(error?'error':typeof data==='boolean'?'ready':'restricted');
-     setSign(typeof data==='boolean'?{old:data,value:data}:undefined);
+     setSignStatus(error?'error':Array.isArray(data)&&data.length?'ready':'restricted');
+     setSign(Array.isArray(data)?(data as {id:string;name:string;enabled:boolean}[]).map(row=>({...row,prior:row.enabled})):[]);
    });
    return ()=>{live=false;};
  },[target]);
- const signChanged=!!sign&&sign.old!==sign.value;
+ const changes=sign.filter(row=>row.prior!==row.enabled);
+ const signChanged=changes.length>0;
  const changed=settingsChanged||onboardingChanged||signChanged;
  const listed=[...new Map([...stores,...(person?.stores||[])].map(s=>[s.id,s])).values()];
  useEffect(()=>{if(!changed||receipt)return;const warn=(e:BeforeUnloadEvent)=>e.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[changed,receipt]);
@@ -46,7 +47,7 @@ export default function PersonFunctionSettings({person,stores,storeId,management
  const update=<K extends keyof Draft>(key:K,value:Draft[K])=>setDraft(d=>({...d,[key]:value}));
  const toggleFunction=(fn:WorkFunction)=>update('functions',draft.functions.includes(fn)?draft.functions.filter(f=>f!==fn):[...draft.functions,fn]);
  async function save(){
-  if(signChanged&&sign?.value&&(!onboarding?.enabled||!Object.values(draft.stores).includes('EDIT'))){setError('請先勾選新人報到權限，並至少設定一家可操作門市。');return;}
+  if(changes.some(row=>row.enabled&&(onboarding?.enabled===false||draft.stores[row.id]!=='EDIT'))){setError('請確認新人報到權限已開啟，且簽署門市設為可操作。');return;}
   if(lock.current||(!editable&&!onboardingChanged&&!signChanged))return;
   if(!person&&!/^\d{6}$/.test(pin)){setError('請輸入 6 位數字 PIN。');return;}
   const selected=Object.entries(draft.stores).map(([store_id,access_mode])=>({store_id,access_mode}));
@@ -58,7 +59,7 @@ export default function PersonFunctionSettings({person,stores,storeId,management
    if(person){
     const settings={...payload,p_features:draft.features as Json,p_features_revision:person.data_access_revision||0,p_request_id:attempt.current!.id};
     const r=await operationDeadline(signal=>(signChanged&&sign
-      ? supabase.rpc('save_beape_signer',{p_user_id:person.user_id,p_sign:sign.value,p_prior:sign.old,p_open:onboarding?.enabled??false,p_old_open:onboarding?.saved??false,...(settingsChanged?{p_settings:settings}:{})})
+      ? supabase.rpc('save_store_signers',{p_user_id:person.user_id,p_changes:changes,p_open:onboarding?.enabled??false,p_old_open:onboarding?.saved??false,...(settingsChanged?{p_settings:settings}:{})})
       : onboardingChanged&&onboarding
       ? supabase.rpc('save_beape_onboarding_grant',{p_user_id:person.user_id,p_enabled:onboarding.enabled,p_previous:onboarding.saved,...(settingsChanged?{p_settings:settings}: {})})
       : supabase.rpc('save_person_settings',settings)).abortSignal(signal));
@@ -77,7 +78,7 @@ export default function PersonFunctionSettings({person,stores,storeId,management
     const access=await supabase.rpc('save_person_data_access',{p_store_id:first,p_user_id:createdId.current,p_permissions:draft.features as Json,p_revision:0,p_request_id:attempt.current!.id});if(access.error)throw access.error;
     setPin('');await onSaved();onClose();
    }
-  }catch(e){setError(/STAFF_ALREADY_EXISTS/.test(String(e))?'此登入識別已存在，請先確認人員名單；同名人員請使用不同的登入識別。':appError(e)+(person?' 修改內容已保留；若資料已更新，請關閉後重新開啟核對。':' 若建立結果未確認，請先重新讀取人員名單，避免重複建立。'));}
+  }catch(e){if((e as {message?:string})?.message?.includes('ONBOARDING_EDIT_REQUIRED')){setError('請先開啟新人報到權限，並確認該店可操作。');return;}setError(/STAFF_ALREADY_EXISTS/.test(String(e))?'此登入識別已存在，請先確認人員名單；同名人員請使用不同的登入識別。':appError(e)+(person?' 修改內容已保留；若資料已更新，請關閉後重新開啟核對。':' 若建立結果未確認，請先重新讀取人員名單，避免重複建立。'));}
   finally{lock.current=false;setBusy(false);}
  }
  const disabled=busy||!editable||!!receipt;
@@ -90,16 +91,15 @@ export default function PersonFunctionSettings({person,stores,storeId,management
     {person&&<div className="person-profile-heading"><span className="partner-avatar">{person.display_name.trim().slice(0,1)}</span><strong>{person.display_name}</strong></div>}
     {person&&initialMode==='edit'&&<PersonOnboardingPermissions userId={person.user_id} disabled={busy} grant={onboarding} onChange={setOnboarding}/>}
     {person&&initialMode==='edit'&&<fieldset className="people-access onboarding-permissions">
-      <label className="function-option">
-        <input type="checkbox" disabled={busy||!sign||signStatus!=='ready'} checked={sign?.value??false}
-          onChange={e=>{if(sign)setSign({...sign,value:e.target.checked});}}/>
-        <span><strong>雇主代表簽署</strong><small role="status">{signStatus==='loading'?'正在讀取簽署權限…':
-          signStatus==='error'?'讀取失敗，請重新開啟人員設定。':
-          signStatus==='restricted'?'無法查看或修改授權狀態。請由公司擁有者登入設定。':
-          '僅勾選公司正式授權的主管。須有新人報到權限，簽署範圍隨可操作門市同步，僅查看的門市不適用。'}</small>
-          {sign?.value&&<small>簽署門市：{listed.filter(s=>draft.stores[s.id]==='EDIT').map(s=>s.name).join('、')||'尚未設定'}</small>}
-        </span>
-      </label>
+      <strong>雇主代表簽署</strong>
+      {signStatus!=='ready'&&<label className="function-option"><input type="checkbox" disabled/><small role="status">{signStatus==='loading'?'正在讀取簽署權限…':signStatus==='error'?'讀取失敗，請重新開啟人員設定。':'請由公司擁有者或該店其他管理主管設定，主管無法自行授權。'}</small></label>}
+      {signStatus==='ready'&&<>
+        {sign.filter(row=>row.prior||draft.stores[row.id]==='EDIT').map(row=><label key={row.id} className="function-option">
+          <input type="checkbox" disabled={busy} checked={row.enabled} onChange={e=>setSign(sign.map(item=>item.id===row.id?{...item,enabled:e.target.checked}:item))}/>
+          <span>{row.name}{row.prior&&draft.stores[row.id]!=='EDIT'?'（目前不可簽署，可取消授權）':''}</span>
+        </label>)}
+        <small>{sign.some(row=>row.prior||draft.stores[row.id]==='EDIT')?'僅勾選公司正式授權的門市，儲存後生效。簽署時須有新人報到及該店操作權限。':'沒有可授權的共同門市，請確認門市操作權限。'}</small>
+      </>}
     </fieldset>}
     <label className="people-field">姓名<input value={draft.name} maxLength={64} disabled={disabled} onChange={e=>update('name',e.target.value)}/></label>
 
