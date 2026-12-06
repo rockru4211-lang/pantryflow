@@ -27,13 +27,13 @@ export default function PersonFunctionSettings({person,stores,storeId,management
  const onboardingChanged=!!onboarding&&onboarding.saved!==onboarding.enabled;
  const settingsChanged=JSON.stringify(draft)!==JSON.stringify(initial(person,stores));
  const [sign,setSign]=useState<{old:boolean;value:boolean}>();
- const [signError,setSignError]=useState(false);
+ const [signStatus,setSignStatus]=useState<'loading'|'error'|'restricted'|'ready'>('loading');
  const target=person?.user_id;
  useEffect(()=>{
    let live=true;
    if(target)void supabase.rpc('beape_signer_setting',{p_user_id:target}).then(({data,error})=>{
      if(!live)return;
-     setSignError(!!error);
+     setSignStatus(error?'error':typeof data==='boolean'?'ready':'restricted');
      setSign(typeof data==='boolean'?{old:data,value:data}:undefined);
    });
    return ()=>{live=false;};
@@ -46,7 +46,7 @@ export default function PersonFunctionSettings({person,stores,storeId,management
  const update=<K extends keyof Draft>(key:K,value:Draft[K])=>setDraft(d=>({...d,[key]:value}));
  const toggleFunction=(fn:WorkFunction)=>update('functions',draft.functions.includes(fn)?draft.functions.filter(f=>f!==fn):[...draft.functions,fn]);
  async function save(){
-  if(signChanged&&sign?.value&&!draft.functions.includes('MANAGE')){setError('請先確認此人具備門店管理權限。');return;}
+  if(signChanged&&sign?.value&&(!onboarding?.enabled||!Object.values(draft.stores).includes('EDIT'))){setError('請先勾選新人報到權限，並至少設定一家可操作門市。');return;}
   if(lock.current||(!editable&&!onboardingChanged&&!signChanged))return;
   if(!person&&!/^\d{6}$/.test(pin)){setError('請輸入 6 位數字 PIN。');return;}
   const selected=Object.entries(draft.stores).map(([store_id,access_mode])=>({store_id,access_mode}));
@@ -89,8 +89,18 @@ export default function PersonFunctionSettings({person,stores,storeId,management
    {person?.is_removed?<section><h3>{person.display_name}・已停用</h3><p>此人員已停止登入，歷史作業紀錄保留。</p></section>:removing&&person?<PersonRemoval person={person} storeId={storeId} onCancel={()=>setRemoving(false)} onBusyChange={setBusy} onRemoved={async()=>{await onSaved('removed');onClose();}}/>:<>
     {person&&<div className="person-profile-heading"><span className="partner-avatar">{person.display_name.trim().slice(0,1)}</span><strong>{person.display_name}</strong></div>}
     {person&&initialMode==='edit'&&<PersonOnboardingPermissions userId={person.user_id} disabled={busy} grant={onboarding} onChange={setOnboarding}/>}
-    {sign&&<label className="function-option"><input type="checkbox" disabled={busy} checked={sign.value} onChange={e=>setSign({...sign,value:e.target.checked})}/><span><strong>雇主代表簽署</strong><small>限公司正式授權主管。依有效門店管理權限同步，調店後適用新管理門店。請按儲存生效。</small></span></label>}
-    {signError&&<p role="alert">無法讀取簽署授權，請重新開啟人員設定。</p>}
+    {person&&initialMode==='edit'&&<fieldset className="people-access onboarding-permissions">
+      <label className="function-option">
+        <input type="checkbox" disabled={busy||!sign||signStatus!=='ready'} checked={sign?.value??false}
+          onChange={e=>{if(sign)setSign({...sign,value:e.target.checked});}}/>
+        <span><strong>雇主代表簽署</strong><small role="status">{signStatus==='loading'?'正在讀取簽署權限…':
+          signStatus==='error'?'讀取失敗，請重新開啟人員設定。':
+          signStatus==='restricted'?'無法查看或修改授權狀態。請由公司擁有者登入設定。':
+          '僅勾選公司正式授權的主管。須有新人報到權限，簽署範圍隨可操作門市同步，僅查看的門市不適用。'}</small>
+          {sign?.value&&<small>簽署門市：{listed.filter(s=>draft.stores[s.id]==='EDIT').map(s=>s.name).join('、')||'尚未設定'}</small>}
+        </span>
+      </label>
+    </fieldset>}
     <label className="people-field">姓名<input value={draft.name} maxLength={64} disabled={disabled} onChange={e=>update('name',e.target.value)}/></label>
 
     <fieldset className="people-access"><legend>可操作門市</legend>{listed.map(s=><div className="people-access-row" key={s.id}><label><input type="checkbox" checked={!!draft.stores[s.id]} disabled={disabled||!stores.some(x=>x.id===s.id)} onChange={e=>{const next={...draft.stores};if(e.target.checked)next[s.id]='EDIT';else delete next[s.id];setDraft(d=>({...d,stores:next,defaultStore:next[d.defaultStore]?d.defaultStore:Object.keys(next)[0]||''}));}}/><strong>{s.name}</strong></label>{draft.stores[s.id]&&<select aria-label={`${s.name}操作權限`} value={draft.stores[s.id]} disabled={disabled} onChange={e=>update('stores',{...draft.stores,[s.id]:e.target.value as 'EDIT'|'VIEW'})}><option value="EDIT">可操作</option><option value="VIEW">僅查看</option></select>}</div>)}</fieldset>
