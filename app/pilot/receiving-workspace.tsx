@@ -877,7 +877,7 @@ function ReceivingWorkspace({
         <>
           {intro(
             "上傳貨單",
-            "拍照或選取貨單，上傳後系統在背景辨識與建檔；不需要留在這裡等待。",
+            "拍照或選取貨單，上傳後可交由後勤建檔。",
             undefined,
           )}
           <input
@@ -949,7 +949,7 @@ function ReceivingWorkspace({
           </details>}
           <p className="shell-note">
             {photos.length} / 10 張・原圖完整保留；OCR
-            在背景辨識，上傳後不必等待。
+            照片已上傳，可由後勤建檔。
           </p>
           {photos.length>0&&<p role="status">將建立 {same?1:photos.length} 張貨單</p>}
           {action("確認上傳", () => void upload(), false, !photos.length)}

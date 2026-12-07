@@ -504,3 +504,15 @@ test('header next disables at the final receipt and while a save is in flight',a
  const x=harness({manualEntry:true,nextId:null,onNavigate:()=>assert.fail('must not navigate')});assert.equal(x.button('下一張').props.disabled,true);x.button('下一張').props.onClick();assert.equal(x.calls.length,0);
  const y=harness({manualEntry:true,onNavigate:()=>{}});y.find(n=>n.props?.['aria-label']==='貨單對帳備註').props.onChange({target:{value:'暫存'}});y.button('下一張').props.onClick();assert.equal(y.button('下一張').props.disabled,true);await settle();
 });
+
+test('same-photo completion excludes unpurchased catalog rows before opening a fresh supplier',async()=>{
+ const next=[];
+ const x=harness({manualEntry:true,onNavigate:id=>next.push(id)});
+ x.states[0]={...row,documents:[{id:'photo',path:'photo.jpg',page_order:1}],status:'UNCHECKED'};
+ x.states[1].lines.push({...x.states[1].lines[0],row_key:'local-catalog-42',product_name:'沒有買',quantity:'',subtotal:''});
+ x.button('儲存・同照再建').props.onClick();
+ await settle();
+ assert.equal(x.calls[0].d.review_completed,true);
+ assert.deepEqual(Array.from(x.calls[0].d.lines,l=>l.product_name),['麵粉']);
+ assert.deepEqual(next,['child']);
+});

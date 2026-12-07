@@ -48,6 +48,14 @@ export async function uploadReceiptPhotoGroup(
       if (!retry.documents.some(d => d.sha256 === doc.sha256 && d.stored)) throw error;
     }
   }
+  if (deduplicate) {
+    const finished = await client.rpc('finish_baihuayuan_manual_receipt_upload' as never, {
+      p_store_id: storeId, p_batch_id: manifest.batch_id,
+    } as never);
+    if (finished.error) throw finished.error;
+    if (finished.data !== manifest.batch_id) throw new Error('ORIGINAL_UPLOAD_INCOMPLETE');
+    return {duplicate: false, batchId: manifest.batch_id};
+  }
   const queue = await client.functions.invoke('enqueue-receipt-ocr', {body: {batchId: manifest.batch_id}});
   if (queue.error || queue.data?.results?.some((result: {queued: boolean}) => !result.queued)) {
     throw new Error(queue.data?.results?.[0]?.error || 'QUEUE_FAILED');

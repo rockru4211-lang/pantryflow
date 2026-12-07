@@ -39,8 +39,14 @@ test('a concurrent upload completed during the storage retry stops before OCR', 
   assert.deepEqual(calls, [['begin_baihuayuan_receipt_upload', 'store'], ['receipt-documents', 'receipt.jpg'], ['begin_baihuayuan_receipt_upload', 'store']]);
 });
 
-test('a saved file with OCR still pending resumes the original upload', async () => {
-  const {client, calls} = mockUpload([manifest(false), manifest(true)], Error('upload response lost'));
+test('a saved photo resumes the original manual upload without OCR', async () => {
+  const {client, calls} = mockUpload([manifest(false), manifest(true), 'batch'], Error('upload response lost'));
   assert.deepEqual(await uploadReceiptPhotoGroup(client, 'store', photos, false, true), {duplicate: false, batchId: 'batch'});
-  assert.deepEqual(calls, [['begin_baihuayuan_receipt_upload', 'store'], ['receipt-documents', 'receipt.jpg'], ['begin_baihuayuan_receipt_upload', 'store'], ['enqueue-receipt-ocr', 'batch']]);
+  assert.deepEqual(calls, [['begin_baihuayuan_receipt_upload', 'store'], ['receipt-documents', 'receipt.jpg'], ['begin_baihuayuan_receipt_upload', 'store'], ['finish_baihuayuan_manual_receipt_upload', 'store']]);
+});
+
+test('traditional uploads still queue recognition', async () => {
+  const {client, calls} = mockUpload([manifest(true)]);
+  assert.deepEqual(await uploadReceiptPhotoGroup(client, 'store', photos, false, false), {duplicate: false, batchId: 'batch'});
+  assert.deepEqual(calls, [['begin_pilot_receipt_upload', 'store'], ['enqueue-receipt-ocr', 'batch']]);
 });

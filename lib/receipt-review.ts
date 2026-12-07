@@ -39,7 +39,7 @@ export function setReceiptDocumentDiscount(draft:ReviewDraft,kind:DocumentDiscou
  return prior.total!==prior.suggested?next:{...next,total:''};
 }
 export function receiptEntryDraft(draft:ReviewDraft):ReviewDraft{
- const lines=draft.lines.filter(line=>!line.row_key.startsWith('local-')||[line.product_name,line.quantity,line.unit,line.specification,line.unit_price,line.subtotal,line.note,line.discountValue].some(value=>value?.trim())||receiptHandling(line)!=='NORMAL');
+ const lines=draft.lines.filter(line=>line.row_key.startsWith('local-catalog-')?!!line.quantity.trim():!line.row_key.startsWith('local-')||[line.product_name,line.quantity,line.unit,line.specification,line.unit_price,line.subtotal,line.note,line.discountValue].some(value=>value?.trim())||receiptHandling(line)!=='NORMAL');
  return {...draft,lines};
 }
 export function reviewNet(draft:ReviewDraft):number|null{
