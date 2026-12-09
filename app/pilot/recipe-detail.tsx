@@ -5,17 +5,28 @@ import {Pencil,ExternalLink} from 'lucide-react';
 import {canData} from '@/lib/data-access';
 import {appError,type AppStore} from '@/lib/app-workspace';
 import {supabase} from '@/lib/supabase-browser';
-import type {RecipeCard,RecipeWorkspace} from '@/lib/recipe-model';
+import type {RecipeCard,RecipeLine,RecipeWorkspace} from '@/lib/recipe-model';
 import {recipeDisplayName,recipeNotesView,recipeSourceUrl} from '@/lib/recipe-model';
 import {recipeComponents,recipeLineCode} from '@/lib/recipe-cost';
 import {recipeStatusTabs,recipeLegacyStatus,lifecycleLabels,recipeLifecycle,type RecipeLifecycle,type RecipeMenu} from '@/lib/recipe-organization';
 import {recipeMoney} from './recipe-editor';
-import {recipeCostSummary,recipeSavedLineCost,recipeUsageSummary,recipeKitchenLineName,recipeSizeView,recipeSizedCard} from '@/lib/recipe-display';
+import {recipeCostSummary,recipeUsageSummary,recipeKitchenLineName,recipeSizeView,recipeSizedCard} from '@/lib/recipe-display';
 import {recipeUnitMoney} from './recipe-price-editor';
 import RecipeModal from './recipe-modal';
 import './recipe-detail.css';
 
 type Props={card:RecipeCard;workspace:RecipeWorkspace;store:AppStore;onBack:()=>void;onEdit:(componentId?:string)=>void;reload:()=>Promise<unknown>;beforeUpdate:()=>boolean};
+function savedPurchasePrice(line:RecipeLine, price:RecipeCard['cost']['lines'][number]['price']){
+ if(line.recipe_id)return '—';
+ const source=price?.source_ref;
+ const purchase=source&&'receipt_purchase' in source?source.receipt_purchase:price?.purchase;
+ if(!purchase?.unit?.trim()||!Number.isFinite(purchase.amount)||purchase.amount<0||
+  !Number.isFinite(purchase.quantity)||purchase.quantity<=0)return '未記錄';
+ const unitPrice=purchase.amount/purchase.quantity;
+ if(!Number.isFinite(unitPrice))return '未記錄';
+ return `NT$ ${unitPrice.toLocaleString('zh-TW',{maximumFractionDigits:6})}／${purchase.unit.trim()}`;
+}
+
 export default function RecipeDetail({card,workspace,store,onBack,onEdit,reload,beforeUpdate}:Props){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[componentId,setComponentId]=useState('');
  const [showComponents,setShowComponents]=useState(false),[sizeId,setSizeId]=useState('');
@@ -33,7 +44,7 @@ export default function RecipeDetail({card,workspace,store,onBack,onEdit,reload,
   const key=`${card.id}:${card.revision}:${next}`;if(!requests.current.has(key))requests.current.set(key,crypto.randomUUID());
   try{const {error}=await supabase.rpc('recipe_organization',{p_store_id:store.id,p_action:'update',p_data:{rows:[{id:card.id,revision:card.revision}],patch:{lifecycle:next}},p_request_id:requests.current.get(key)!}).abortSignal(AbortSignal.timeout(20000));if(error)throw error;await reload();requests.current.delete(key);setNotice(`已列為「${lifecycleLabels[next]}」，已儲存成本保留。`);}catch(e){setError(appError(e));}finally{flight.current=false;setBusy(false);}
  }
- const detailTable=(item:RecipeCard)=><div className="recipe-detail-table-scroll"><table><thead><tr><th>食材／配件</th><th>用量</th><th>單位成本</th><th>使用成本</th></tr></thead><tbody>{item.document.lines.map(line=>{const amount=recipeSavedLineCost(item,line);return <tr key={line.id}><th>{line.recipe_id&&components.some(c=>c.id===line.recipe_id)?<button className="recipe-name-button" onClick={()=>{setComponentId(line.recipe_id!);setShowComponents(true);}}>{line.name}<span className="recipe-tag">配件</span></button>:recipeKitchenLineName(line,workspace)}<small>{recipeLineCode(line,workspace)}</small></th><td>{line.quantity||'—'} {line.unit}</td><td>{amount!==null&&Number(line.quantity)>0?`${recipeUnitMoney(amount/Number(line.quantity))}／${line.unit}`:'—'}</td><td>{recipeMoney(amount)}</td></tr>;})}</tbody></table></div>;
+ const detailTable=(item:RecipeCard)=><div className="recipe-detail-table-scroll"><table><thead><tr><th>食材／配件</th><th>用量</th><th>進價</th><th>單位成本</th><th>使用成本</th></tr></thead><tbody>{item.document.lines.map(line=>{const saved=item.cost.lines.find(row=>row.id===line.id);const amount=saved?.amount??null;return <tr key={line.id}><th>{line.recipe_id&&components.some(c=>c.id===line.recipe_id)?<button className="recipe-name-button" onClick={()=>{setComponentId(line.recipe_id!);setShowComponents(true);}}>{line.name}<span className="recipe-tag">配件</span></button>:recipeKitchenLineName(line,workspace)}<small>{recipeLineCode(line,workspace)}</small></th><td>{line.quantity||'—'} {line.unit}</td><td>{savedPurchasePrice(line,saved?.price??null)}</td><td>{amount!==null&&Number(line.quantity)>0?`${recipeUnitMoney(amount/Number(line.quantity))}／${line.unit}`:'—'}</td><td>{recipeMoney(amount)}</td></tr>;})}</tbody></table></div>;
  const costSummary=(item:RecipeCard)=>{const value=recipeCostSummary(item.document,item.cost);return <div className="recipe-detail-component-summary"><span>製成量 <strong>{value.hasYield?`${item.document.yield} ${item.document.unit}`:'待填'}</strong></span><span>{value.partial?'已計入成本':'整批成本'} <strong>{recipeMoney(value.amount)}</strong></span>{value.hasYield&&<span>每 {item.document.unit} {value.partial?'已計入':'成本'} <strong>{value.unitAmount===null?'—':recipeUnitMoney(value.unitAmount)}</strong></span>}</div>;};
  return <RecipeModal title={recipeDisplayName(doc)} busy={busy} closeLabel="關閉食譜檢視" onClose={onBack}>
  <section className="recipe-detail" aria-label="檢視食譜">
