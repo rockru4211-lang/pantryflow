@@ -206,7 +206,11 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
   <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void changeHistory();}}>歷史紀錄</button>
  </nav>}
- {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable rows={baseline} save={saveBaseline}/>}
+ {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable rows={baseline} save={saveBaseline} saveUnits={async changes=>{
+ const result=await operationDeadline(signal=>supabase.rpc('save_catalog_units' as never,{p_store_id:store.id,p_changes:changes} as never).abortSignal(signal));
+ if(result.error||!Array.isArray(result.data))throw Error('換算未儲存');
+ setBaseline(result.data as PurchaseBaselineRow[]);
+ }}/>}
  {tab==='prices'&&hasBaseline&&priceView==='history'&&baseline.some(row=>row.archived)&&<PurchaseBaselineTable rows={baseline} archived save={saveBaseline}/>}
  {tab==='prices'&&hasBaseline&&priceView==='history'&&<div className="price-sheet-tabs">
   <button type="button" disabled={!historyHidden||historyBusy} aria-pressed={showRemoved} onClick={()=>setShowRemoved(value=>!value)}>{showRemoved?'返回歷史清單':'已移除'}</button>

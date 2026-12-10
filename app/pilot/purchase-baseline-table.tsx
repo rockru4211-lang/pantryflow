@@ -6,6 +6,7 @@ import RecipeRowMenu from './recipe-row-menu';
 import RecipeModal from './recipe-modal';
 
 export type PurchaseBaselineRow={
+ cost_amount?:number|null;cost_unit?:string|null;unit_cost?:number|null;
  source_row:number;
  item_code?:string|null;
  legacy_item_code?:string|null;
@@ -30,7 +31,7 @@ type SaveItem=(row:PurchaseBaselineRow,action:BaselineAction,values?:Record<stri
 const itemName=(row:PurchaseBaselineRow)=>row.display_name||row.item_name;
 const categories=['食材','耗材','酒水'] as const;
 
-export default function PurchaseBaselineTable({rows,archived=false,save}:{rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
+export default function PurchaseBaselineTable({rows,archived=false,save,saveUnits}:{saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
  const [supplier,setSupplier]=useState('');
  const [editor,setEditor]=useState<{row:PurchaseBaselineRow;action:BaselineAction}|null>(null);
  const [draft,setDraft]=useState({display_name:'',category:'食材',specification:'',purchase_unit:''});
@@ -39,9 +40,21 @@ export default function PurchaseBaselineTable({rows,archived=false,save}:{rows:P
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
+ const [pending,filterPending]=useState(false);
+ const [unitEdit,editUnits]=useState(false);
+ const [changes,change]=useState<Record<number,{id:number;revision:number;amount:string;unit:string}>>({});
+ const [message,report]=useState('');
+ async function submitUnits(){
+  const list=Object.values(changes);
+  if(!saveUnits||!list.length)return;
+  if(list.some(x=>!(Number(x.amount)>0)||!x.unit.trim())){report('請填入正數及最小單位');return;}
+  setBusy(true);
+  try{await saveUnits(list);change({});editUnits(false);report('已儲存 '+list.length+' 筆換算');}
+  catch{report('未確認儲存，請重新整理後核對品項與權限。');}finally{setBusy(false);}
+ }
  const visible=rows.filter(row=>!!row.archived===archived);
  const manageable=visible.some(row=>row.can_manage);
- const columnCount=manageable?8:7;
+ const columnCount=manageable?10:9;
  function open(row:PurchaseBaselineRow,action:BaselineAction){
   setDraft({display_name:itemName(row),category:row.category,specification:row.specification,purchase_unit:row.purchase_unit});
   setReplacement(row.substitute_row?.toString()||'');setReplacementQuery('');
@@ -64,7 +77,7 @@ export default function PurchaseBaselineTable({rows,archived=false,save}:{rows:P
  const suppliers=[...new Set(visible.map(row=>row.supplier_name))];
  const groups=new Map<string,PurchaseBaselineRow[]>();
  for(const row of visible){
-  if((supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
+  if((pending&&row.cost_amount)||(supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
    (query&&!normalize([itemName(row),row.item_name,row.specification,row.item_code,row.legacy_item_code].join(' ')).includes(query)))continue;
   const group=groups.get(row.supplier_name)||[];
   group.push(row);
@@ -83,19 +96,29 @@ export default function PurchaseBaselineTable({rows,archived=false,save}:{rows:P
     <option value="">全部分類</option>{categories.map(name=><option key={name}>{name}</option>)}
    </select>
   </div>
+  <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',marginBottom:10}}>
+   <label><input type="checkbox" checked={pending} onChange={e=>filterPending(e.target.checked)}/> 只看待換算（{visible.filter(r=>!r.cost_amount).length}）</label>
+   {manageable&&saveUnits&&(unitEdit?<><button disabled={busy||!Object.keys(changes).length} onClick={()=>void submitUnits()}>儲存換算（{Object.keys(changes).length}）</button><button disabled={busy} onClick={()=>{change({});editUnits(false);report('')}}>取消</button></>:<button onClick={()=>{editUnits(true);report('')}}>批次編輯換算</button>)}
+   <span role="status">{message}</span>
+  </div>
   <div className="price-sheet-scroll"><table className="purchase-baseline-grid">
-   <colgroup>{["code","name","category","spec","unit","price","date",...(manageable?["actions"]:[])].map(column=><col key={column} className={column}/>)}</colgroup>
-   <thead><tr>{['品號','貨單品名','分類','規格','進貨單位','進價','進貨日期',...(manageable?['操作']:[])].map(label=><th key={label}>{label}</th>)}</tr></thead>
+   <colgroup>{["code","name","category","spec","unit","price","conversion","minimum","date",...(manageable?["actions"]:[])].map(column=><col key={column} className={column}/>)}</colgroup>
+   <thead><tr>{['品號','貨單品名','分類','規格','進貨單位','進價','單位換算','最小單價','進貨日期',...(manageable?['操作']:[])].map(label=><th key={label}>{label}</th>)}</tr></thead>
    <tbody>{[...groups].map(([name,items])=><Fragment key={name}>
     <tr><th scope="rowgroup" colSpan={columnCount}>{name}</th></tr>
     {items.map(row=>{
+     const d=changes[row.source_row]??{id:row.source_row,revision:row.revision??0,amount:String(row.cost_amount??''),unit:row.cost_unit??''};
+     const patch=(v:Partial<typeof d>)=>change(old=>({...old,[row.source_row]:{...d,...v}}));
+     const cost=row.listed_price!=null&&Number(d.amount)>0&&d.unit.trim()?row.listed_price/Number(d.amount):null;
      const substitute=rows.find(candidate=>candidate.source_row===row.substitute_row);
      return <tr key={row.source_row} className="ingredient-baseline-row">
      <td className="purchase-baseline-code">{row.item_code||<small>待對應</small>}{row.legacy_item_code&&row.legacy_item_code!==row.item_code&&<small className="purchase-baseline-detail">原 {row.legacy_item_code}</small>}</td><td>{itemName(row)}
       {row.display_name&&row.display_name!==row.item_name&&<small className="purchase-baseline-detail">貨單品名 {row.item_name}</small>}
       {substitute&&<small className="purchase-baseline-detail">替代品 {itemName(substitute)} · {substitute.supplier_name}{substitute.archived?'（已移至歷史）':''}</small>}
      </td><td>{row.category}</td><td>{row.specification||'—'}</td><td>{row.purchase_unit||'待補'}</td>
-     <td className="purchase-baseline-price">{row.listed_price===null?'待補':money.format(row.listed_price)}</td><td>{row.listed_purchase_date||'—'}</td>
+     <td className="purchase-baseline-price">{row.listed_price===null?'待補':money.format(row.listed_price)}</td>
+     <td>{unitEdit&&row.can_manage&&row.purchase_unit?<div style={{display:'flex',alignItems:'center',gap:4}}>1{row.purchase_unit}＝<input disabled={busy} aria-label={itemName(row)+'換算量'} style={{width:82}} type="number" step="any" value={d.amount} onChange={e=>patch({amount:e.target.value})}/><input disabled={busy} aria-label={itemName(row)+'最小單位'} style={{width:58}} maxLength={12} placeholder="g" value={d.unit} onChange={e=>patch({unit:e.target.value})}/></div>:row.cost_amount?'1 '+row.purchase_unit+'＝'+row.cost_amount+' '+row.cost_unit:<strong style={{color:'#985600'}}>{row.purchase_unit?'待換算':'先補進貨單位'}</strong>}</td>
+     <td>{cost===null?'—':'$'+cost.toLocaleString('zh-TW',{maximumFractionDigits:8})+'/'+d.unit}</td><td>{row.listed_purchase_date||'—'}</td>
      {manageable&&<td>{row.can_manage&&<RecipeRowMenu label={`${itemName(row)} 的操作`}>
       {archived?<button type="button" onClick={()=>open(row,'restore')}>恢復使用</button>:<>
        <button type="button" onClick={()=>open(row,'edit')}>編輯品項</button>

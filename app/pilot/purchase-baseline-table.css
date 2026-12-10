@@ -69,3 +69,4 @@
 
 .purchase-baseline-grid .unit { width: 6rem; }
 .purchase-baseline .purchase-baseline-grid thead th { white-space: nowrap; }
+.purchase-baseline .purchase-baseline-grid{min-width:1250px}.purchase-baseline-grid col.conversion{width:235px}.purchase-baseline-grid col.minimum{width:135px}
