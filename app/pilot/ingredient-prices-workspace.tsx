@@ -206,12 +206,12 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  {tab==='changes'&&loaded&&<PriceChanges data={catalog}/>}
  {tab==='prices'&&sharedStore&&baseline===undefined&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
 
- {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable rows={baseline} save={saveBaseline} saveUnits={async changes=>{
+ {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable rows={baseline} storeName={store.name} save={saveBaseline} saveUnits={async changes=>{
  const result=await operationDeadline(signal=>supabase.rpc('save_catalog_units' as never,{p_store_id:store.id,p_changes:changes} as never).abortSignal(signal));
  if(result.error||!Array.isArray(result.data))throw Error('換算未儲存');
  setBaseline(result.data as PurchaseBaselineRow[]);
  }}/>}
- {tab==='prices'&&hasBaseline&&priceView==='history'&&baseline.some(row=>row.archived)&&<PurchaseBaselineTable rows={baseline} archived save={saveBaseline}/>}
+ {tab==='prices'&&hasBaseline&&priceView==='history'&&baseline.some(row=>row.archived)&&<PurchaseBaselineTable rows={baseline} storeName={store.name} archived save={saveBaseline}/>}
  {tab==='prices'&&hasBaseline&&priceView==='history'&&<div className="price-sheet-tabs">
   <button type="button" disabled={!historyHidden||historyBusy} aria-pressed={showRemoved} onClick={()=>setShowRemoved(value=>!value)}>{showRemoved?'返回歷史清單':'已移除'}</button>
   {historyError&&<span role="alert">{historyError} <button type="button" onClick={()=>void changeHistory()}>重新同步</button></span>}

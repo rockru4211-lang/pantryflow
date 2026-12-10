@@ -97,3 +97,4 @@
 .purchase-baseline-grid td:nth-child(3) small{font-weight:400}
 .purchase-baseline-grid td:last-child button[aria-haspopup]{border:0;background:transparent}
 .purchase-baseline .purchase-baseline-grid :is(td,th):is(:nth-child(3),:nth-child(5)){text-align:right}.purchase-baseline .purchase-baseline-grid td:nth-child(2){text-align:left}
+.purchase-baseline .purchase-baseline-filters>button.catalog-export{background:white;color:#654637;border-color:#947665}.purchase-baseline .purchase-baseline-filters>button.catalog-export:disabled{opacity:.55}

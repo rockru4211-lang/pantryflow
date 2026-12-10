@@ -32,7 +32,7 @@ type SaveItem=(row:PurchaseBaselineRow,action:BaselineAction,values?:Record<stri
 const itemName=(row:PurchaseBaselineRow)=>row.category==='酒水'?row.item_name:row.display_name||row.item_name;
 const categories=['食材','耗材','酒水'] as const;
 
-export default function PurchaseBaselineTable({rows,archived=false,save,saveUnits}:{saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
+export default function PurchaseBaselineTable({rows,archived=false,save,saveUnits,storeName}:{storeName?:string;saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
  const [supplier,setSupplier]=useState('');
  const [editor,setEditor]=useState<{row:PurchaseBaselineRow;action:BaselineAction}|null>(null);
  const [draft,setDraft]=useState({store_alias:'',wine:'no',display_name:'',category:'食材',specification:'',purchase_unit:''});
@@ -85,6 +85,37 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
   group.push(row);
   groups.set(row.supplier_name,group);
  }
+ const [exporting,setExporting]=useState(false);
+ const exportRows=Array.from(groups.values()).flat();
+ async function exportDetails(){
+  if(exporting||!exportRows.length||Object.keys(changes).length)return;
+  setExporting(true);
+  try{
+   const x=await import('xlsx');
+   const status=archived?'歷史':'使用中';
+   const records=exportRows.map(r=>{
+    const cost=r.listed_price!=null&&r.cost_amount&&r.cost_amount>0?r.listed_price/r.cost_amount:null;
+    return {
+     物料編號:r.item_code||'',供應商:r.supplier_name,貨單品名:r.item_name,顯示品名:itemName(r),
+     [storeName?storeName+' 門市別名':'門市別名']:r.store_alias||'',分類:r.category,規格:r.specification,
+     進貨單位:r.purchase_unit,最新進價:r.listed_price,進貨日期:r.listed_purchase_date||'',
+     每進貨單位換算量:r.cost_amount??null,最小單位:r.cost_unit||'',最小單價:cost,
+     換算狀態:!r.purchase_unit?'待補進貨單位':!r.cost_amount?'待換算':cost===null?'待補進價':'已換算',
+     '單杯量（ml）':r.glass_ml??null,單杯成本:cost!=null&&r.glass_ml?cost*r.glass_ml:null,
+     '贈飲量（ml）':r.gift_ml??null,贈飲成本:cost!=null&&r.gift_ml?cost*r.gift_ml:null,
+     狀態:status,舊編號:r.legacy_item_code||'',替代品編號:rows.find(v=>v.source_row===r.substitute_row)?.item_code||''
+    };
+   });
+   const sheet=x.utils.json_to_sheet(records);
+   sheet['!cols']=[15,24,48,42,26,12,25,12,15,16,22,13,18,19,17,16,17,16,12,16,18].map(wch=>({wch}));
+   sheet['!autofilter']={ref:sheet['!ref']!};
+   const book=x.utils.book_new();
+   x.utils.book_append_sheet(book,sheet,'食材價格明細');
+   const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
+   x.writeFile(book,[storeName,'食材價格表',status,date].filter(Boolean).join('_')+'.xlsx',{compression:true});
+   report('已產生 '+records.length+' 筆 Excel 明細');
+  }catch{report('匯出失敗，請重新嘗試。');}finally{setExporting(false);}
+ }
  const replacementOptions=editor?rows.filter(row=>!row.archived&&row.source_row!==editor.row.source_row&&
   (String(row.source_row)===replacement||normalize([itemName(row),row.supplier_name,row.item_code,row.legacy_item_code].join(' ')).includes(normalize(replacementQuery)))):[];
  return <section className="ingredient-price-sheet purchase-baseline" aria-label={archived?"移至歷史的共用品項":"使用中共用品項"}>
@@ -98,6 +129,8 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
     <option value="">全部分類</option>{categories.map(name=><option key={name}>{name}</option>)}
    </select>
    <button className="pending-filter" aria-pressed={pending} onClick={()=>filterPending(!pending)}>待換算 {visible.filter(r=>!r.cost_amount).length}</button>
+   <button type="button" className="catalog-export" title="依目前篩選匯出 Excel，包含已收合的供應商" disabled={exporting||!exportRows.length||!!Object.keys(changes).length} onClick={()=>void exportDetails()}>{exporting?'匯出中…':'匯出明細（'+exportRows.length+'）'}</button>
+   {Object.keys(changes).length>0&&<small>請先儲存或取消換算編輯再匯出</small>}
    {manageable&&saveUnits&&(unitEdit?<><button disabled={busy||!Object.keys(changes).length} onClick={()=>void submitUnits()}>儲存換算（{Object.keys(changes).length}）</button><button disabled={busy} onClick={()=>{change({});editUnits(false);report('')}}>取消</button></>:<button onClick={()=>{editUnits(true);report('')}}>批次編輯</button>)}
    <span role="status">{message}</span>
   </div>
