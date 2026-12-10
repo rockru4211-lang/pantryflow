@@ -7,6 +7,7 @@ import RecipeModal from './recipe-modal';
 
 export type PurchaseBaselineRow={
  cost_amount?:number|null;cost_unit?:string|null;unit_cost?:number|null;
+ store_alias?:string;glass_ml?:number|null;gift_ml?:number|null;
  source_row:number;
  item_code?:string|null;
  legacy_item_code?:string|null;
@@ -28,13 +29,13 @@ const money=new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',minim
 
 export type BaselineAction='edit'|'substitute'|'archive'|'restore';
 type SaveItem=(row:PurchaseBaselineRow,action:BaselineAction,values?:Record<string,string|number|null>)=>Promise<void>;
-const itemName=(row:PurchaseBaselineRow)=>row.display_name||row.item_name;
+const itemName=(row:PurchaseBaselineRow)=>row.category==='酒水'?row.item_name:row.display_name||row.item_name;
 const categories=['食材','耗材','酒水'] as const;
 
 export default function PurchaseBaselineTable({rows,archived=false,save,saveUnits}:{saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
  const [supplier,setSupplier]=useState('');
  const [editor,setEditor]=useState<{row:PurchaseBaselineRow;action:BaselineAction}|null>(null);
- const [draft,setDraft]=useState({display_name:'',category:'食材',specification:'',purchase_unit:''});
+ const [draft,setDraft]=useState({store_alias:'',wine:'no',display_name:'',category:'食材',specification:'',purchase_unit:''});
  const [replacement,setReplacement]=useState('');
  const [replacementQuery,setReplacementQuery]=useState('');
  const [busy,setBusy]=useState(false);
@@ -57,7 +58,7 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
  const manageable=visible.some(row=>row.can_manage);
  const columnCount=manageable?7:6;
  function open(row:PurchaseBaselineRow,action:BaselineAction){
-  setDraft({display_name:itemName(row),category:row.category,specification:row.specification,purchase_unit:row.purchase_unit});
+  setDraft({store_alias:row.store_alias||'',wine:row.glass_ml?'yes':'no',display_name:itemName(row),category:row.category,specification:row.specification,purchase_unit:row.purchase_unit});
   setReplacement(row.substitute_row?.toString()||'');setReplacementQuery('');
   setError('');setNotice('');setEditor({row,action});
  }
@@ -79,7 +80,7 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
  const groups=new Map<string,PurchaseBaselineRow[]>();
  for(const row of visible){
   if((pending&&row.cost_amount)||(supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
-   (query&&!normalize([itemName(row),row.item_name,row.specification,row.item_code,row.legacy_item_code].join(' ')).includes(query)))continue;
+   (query&&!normalize([itemName(row),row.store_alias,row.item_name,row.specification,row.item_code,row.legacy_item_code].join(' ')).includes(query)))continue;
   const group=groups.get(row.supplier_name)||[];
   group.push(row);
   groups.set(row.supplier_name,group);
@@ -111,13 +112,13 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
      const cost=row.listed_price!=null&&Number(d.amount)>0&&d.unit.trim()?row.listed_price/Number(d.amount):null;
      const substitute=rows.find(candidate=>candidate.source_row===row.substitute_row);
      return <tr key={row.source_row} className="ingredient-baseline-row">
-     <td className="purchase-baseline-code">{row.item_code||<small>待對應</small>}</td><td><b>{itemName(row)}</b><small className="purchase-baseline-detail">{[row.category,row.specification].filter(Boolean).join(' · ')}</small>
+     <td className="purchase-baseline-code">{row.item_code||<small>待對應</small>}</td><td><b>{itemName(row)}</b>{row.category==='酒水'&&row.store_alias&&row.store_alias!==row.item_name&&<small className="purchase-baseline-detail">門市別名 · {row.store_alias}</small>}<small className="purchase-baseline-detail">{[row.category,row.specification].filter(Boolean).join(' · ')}</small>
       {row.display_name&&row.display_name!==row.item_name&&<small className="purchase-baseline-detail">貨單品名 {row.item_name}</small>}
       {substitute&&<small className="purchase-baseline-detail">替代品 {itemName(substitute)} · {substitute.supplier_name}{substitute.archived?'（已移至歷史）':''}</small>}
      </td>
      <td className="purchase-baseline-price">{row.listed_price===null?'待補':money.format(row.listed_price)}<small>／{row.purchase_unit||'待補'}</small></td>
-     <td>{unitEdit&&row.can_manage&&row.purchase_unit?<div style={{display:'flex',alignItems:'center',gap:4}}>1{row.purchase_unit}＝<input disabled={busy} aria-label={itemName(row)+'換算量'} style={{width:82}} type="number" step="any" value={d.amount} onChange={e=>patch({amount:e.target.value})}/><input disabled={busy} aria-label={itemName(row)+'最小單位'} style={{width:58}} maxLength={12} placeholder="g" value={d.unit} onChange={e=>patch({unit:e.target.value})}/></div>:row.cost_amount?'1 '+row.purchase_unit+'＝'+row.cost_amount+' '+row.cost_unit:<strong className="unit-needed">{row.purchase_unit?'待換算':'先補進貨單位'}</strong>}</td>
-     <td>{cost===null?'—':'$'+cost.toLocaleString('zh-TW',{maximumFractionDigits:8})+'/'+d.unit}</td><td>{row.listed_purchase_date||'—'}</td>
+     <td>{unitEdit&&!row.glass_ml&&row.can_manage&&row.purchase_unit?<div style={{display:'flex',alignItems:'center',gap:4}}>1{row.purchase_unit}＝<input disabled={busy} aria-label={itemName(row)+'換算量'} style={{width:82}} type="number" step="any" value={d.amount} onChange={e=>patch({amount:e.target.value})}/><input disabled={busy} aria-label={itemName(row)+'最小單位'} style={{width:58}} maxLength={12} placeholder="g" value={d.unit} onChange={e=>patch({unit:e.target.value})}/></div>:row.cost_amount?'1 '+row.purchase_unit+'＝'+row.cost_amount+' '+row.cost_unit:<strong className="unit-needed">{row.purchase_unit?'待換算':'先補進貨單位'}</strong>}{row.glass_ml&&<small className="purchase-baseline-detail">單杯 {row.glass_ml} ml · 贈飲 {row.gift_ml} ml</small>}</td>
+     <td>{cost===null?'—':'$'+cost.toLocaleString('zh-TW',{maximumFractionDigits:8})+'/'+d.unit}{row.glass_ml&&row.gift_ml&&cost!==null&&<small className="purchase-baseline-detail">單杯 {money.format(cost*row.glass_ml)}<br/>贈飲 {money.format(cost*row.gift_ml)}</small>}</td><td>{row.listed_purchase_date||'—'}</td>
      {manageable&&<td>{row.can_manage&&<RecipeRowMenu label={`${itemName(row)} 的操作`}>
       {archived?<button type="button" onClick={()=>open(row,'restore')}>恢復使用</button>:<>
        <button type="button" onClick={()=>open(row,'edit')}>編輯品項</button>
@@ -133,7 +134,12 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
    <form className="purchase-baseline-editor" onSubmit={event=>{event.preventDefault();void submit();}}>
     <strong>{itemName(editor.row)} · {editor.row.supplier_name}</strong>
     {editor.action==='edit'&&<>
-     <label>顯示品名<input required maxLength={300} data-initial-focus value={draft.display_name} onChange={event=>setDraft({...draft,display_name:event.target.value})}/></label>
+     {draft.category==='酒水'?<>
+      <label>貨單品名<input readOnly value={editor.row.item_name}/></label>
+      <label>本店別名<input maxLength={120} placeholder="選填，可用別名搜尋" value={draft.store_alias} onChange={e=>setDraft({...draft,store_alias:e.target.value})}/></label>
+      <label>出杯方式<select value={draft.purchase_unit==='瓶'?draft.wine:'no'} disabled={draft.purchase_unit!=='瓶'} onChange={e=>setDraft({...draft,wine:e.target.value})}><option value="no">一般酒水</option><option value="yes">紅白酒 · 每瓶 720 ml／單杯 120 ml／贈飲 100 ml</option></select></label>
+      {draft.purchase_unit!=='瓶'&&<small>以瓶進貨時可設定紅白酒出杯方式。</small>}
+     </>:<label>顯示品名<input required maxLength={300} data-initial-focus value={draft.display_name} onChange={event=>setDraft({...draft,display_name:event.target.value})}/></label>}
      <label>分類<select value={draft.category} onChange={event=>setDraft({...draft,category:event.target.value})}>{categories.map(category=><option key={category}>{category}</option>)}</select></label>
      <label>規格<input maxLength={500} value={draft.specification} onChange={event=>setDraft({...draft,specification:event.target.value})}/></label>
      <label>進貨單位<input maxLength={80} value={draft.purchase_unit} onChange={event=>setDraft({...draft,purchase_unit:event.target.value})}/></label>
