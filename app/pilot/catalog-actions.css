@@ -1,0 +1,23 @@
+.catalog-option{display:flex;align-items:center;gap:5px;padding:3px;border-radius:5px}
+.catalog-option:has([data-highlight=true]),.catalog-option:hover{background:#f7eedf}
+.catalog-option>button:first-child{flex:1;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:5px;text-align:left;border:0;background:none;padding:7px;color:#624332;cursor:pointer}
+.catalog-option strong,.catalog-option small{display:block}
+.catalog-option .catalog-menu>button{padding:5px;min-width:32px;border:0;background:transparent;color:#613c2b;cursor:pointer}
+.catalog-menu .rd-row-menu>button.catalog-danger,.catalog-body [role=alert]{color:#a62f24}
+dialog.catalog-dialog{width:min(600px,94vw);max-height:88dvh;border:1px solid #e1d5c9;padding:0;border-radius:12px;background:white;color:#563b2d;overflow:auto;margin:auto}
+.catalog-dialog::backdrop{background:#33201255}
+.catalog-dialog .recipe-modal-header,.catalog-body footer{display:flex;align-items:center;justify-content:space-between;padding:16px;gap:10px}
+.catalog-dialog .recipe-modal-header h2{font-size:20px;margin:0}
+.catalog-body{padding:0 18px 12px;display:grid;gap:12px;font-size:15px}
+.catalog-pair{display:flex;align-items:center;gap:8px}
+.catalog-summary{flex:1;display:grid;gap:4px;padding:12px;border:1px solid #e4dad0;border-radius:8px;overflow-wrap:anywhere}
+.catalog-summary+.catalog-summary,.catalog-pair>span+div{background:#faf2e5;border-color:#ad865b}
+.catalog-summary strong{font-size:18px}
+.catalog-body input{display:block;padding:9px;width:100%;margin-top:6px;border:1px solid #cab5a7;border-radius:6px;background:white}
+.catalog-choices{display:grid;max-height:185px;overflow:auto}
+.catalog-choices button{text-align:left;padding:12px;background:white;border:0;border-bottom:1px solid #efe5db;cursor:pointer}
+.catalog-choices button:hover{background:#fbf3e7}
+.catalog-body footer{justify-content:flex-end;padding:10px 0}
+.catalog-confirm{background:#684633;color:white;border-radius:6px;padding:10px 15px;border:0;cursor:pointer}
+.catalog-confirm:disabled{opacity:.45;cursor:default}
+.receipt-source-viewer .receipt-source-tools{flex-wrap:wrap}

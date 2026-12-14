@@ -16,7 +16,7 @@ import './receipt-detail-list.css';
 type Props={storeId:string;userId:string;row:LedgerRow;chain:boolean;onClose:()=>void;onSaved:()=>Promise<unknown>};
 export default function ReceiptLineReview({storeId,userId,row,chain,onClose,onSaved}:Props){
  const dialog=useRef<HTMLDialogElement>(null),guard=useRef<(()=>boolean)|null>(null),sequence=useRef(0),flight=useRef<AbortController|null>(null),supplierLock=useRef(false);
- const [detail,setDetail]=useState<Detail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[urls,setUrls]=useState<Record<string,string>>({}),[supplierBusy,setSupplierBusy]=useState(false),[supplierResolved,setSupplierResolved]=useState(false);
+ const [detail,setDetail]=useState<Detail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[supplierBusy,setSupplierBusy]=useState(false),[supplierResolved,setSupplierResolved]=useState(false);
  const registerClose=useCallback((fn:(()=>boolean)|null)=>{guard.current=fn;},[]);
  const close=useCallback(()=>{if(!supplierLock.current&&(!guard.current||guard.current())){onClose();}},[onClose]);
  const setSupplierWorking=useCallback((busy:boolean)=>{supplierLock.current=busy;setSupplierBusy(busy);},[]);
@@ -34,9 +34,7 @@ export default function ReceiptLineReview({storeId,userId,row,chain,onClose,onSa
   finally{if(request===sequence.current)setLoading(false);}
  },[storeId,row.batch_id]);
  useEffect(()=>{const ref=sequence;let live=true;dialog.current?.showModal();queueMicrotask(()=>{if(live)void refresh().catch(()=>{});});return()=>{live=false;ref.current++;flight.current?.abort();};},[refresh]);
- const paths=detail?.documents.map(d=>d.path).join('|')||'';
- useEffect(()=>{let active=true;if(!paths)return;void supabase.storage.from('receipt-documents').createSignedUrls(paths.split('|'),3600).then(({data,error})=>{if(!active)return;if(error)setError('原貨單暫時無法讀取，請關閉後重試。');else setUrls(Object.fromEntries((data||[]).map(d=>[d.path||'',d.signedUrl||''])));});return()=>{active=false;};},[paths]);
- const pictures=detail&&<ReceiptSourceViewer documents={detail.documents} imageUrls={urls}/>;
+ const pictures=detail&&<ReceiptSourceViewer documents={detail.documents}/>;
  const editable=!!detail?.review_allowed&&!!detail.run&&receiptDetailPage(detail)==='review';
  const savedReturn=async()=>{await onSaved();close();};
  const manual=detail?.manual_lines?.find(line=>'manual-'+line.id===row.row_key);

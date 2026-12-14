@@ -9,8 +9,10 @@ function ReceiptOriginalContent({batchId,downloadOnly=false}:{batchId:string;dow
  const [detail,setDetail]=useState<Detail|null>(null);
  const [urls,setUrls]=useState<Record<string,string>>({});
  const [error,setError]=useState('');
+ const [reload,setReload]=useState(0);
 
  useEffect(()=>{
+
   const controller=new AbortController();
   async function load(){
    try{
@@ -20,7 +22,7 @@ function ReceiptOriginalContent({batchId,downloadOnly=false}:{batchId:string;dow
     if(next?.batch?.id!==batchId)throw Error('RECEIPT_ACCESS_DENIED');
     if(controller.signal.aborted)return;
     setDetail(next);
-    if(!next.documents.length)return;
+    if(!downloadOnly||!next.documents.length)return;
     const result=await receiptRead(
      ()=>supabase.storage.from('receipt-documents').createSignedUrls(next.documents.map(document=>document.path),3600),
      controller.signal,
@@ -36,13 +38,13 @@ function ReceiptOriginalContent({batchId,downloadOnly=false}:{batchId:string;dow
   }
   void load();
   return()=>controller.abort();
- },[batchId]);
+ },[batchId,downloadOnly,reload]);
 
  return <>
-  {error&&<p role="alert">{error}</p>}
+  {error&&<p role="alert">{error} <button type="button" onClick={()=>{setError('');setDetail(null);setUrls({});setReload(n=>n+1);}}>重新載入</button></p>}
   {detail?detail.documents.length?downloadOnly
    ? <div className="receipt-download-list">{detail.documents.map((doc,i)=><p key={doc.id}>{urls[doc.path]?<a href={urls[doc.path]+'&download='+encodeURIComponent(doc.name)} download={doc.name}>下載第 {i+1} 張・{doc.name}</a>:!error&&<span>正在準備檔案…</span>}</p>)}</div>
-   : <ReceiptSourceViewer documents={detail.documents} imageUrls={urls}/>
+   : <ReceiptSourceViewer documents={detail.documents}/>
    : <p>此筆為直接登記，沒有原始貨單檔案。</p>
    : !error&&<p role="status">正在讀取原單…</p>}
  </>;

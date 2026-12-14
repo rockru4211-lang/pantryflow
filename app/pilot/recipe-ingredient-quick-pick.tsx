@@ -1,11 +1,15 @@
 'use client';
 
-import {useRef,useState} from 'react';
+import {CatalogDialog,CatalogMenu,type Selection} from './catalog-actions';
+import {aliases,titleOf} from './catalog-actions';
+import type {PurchaseBaselineRow as Row} from './purchase-baseline-table';
+import {supabase} from '@/lib/supabase-browser';
+import {useEffect,useRef,useState} from 'react';
 import {recipeIngredientNameKey,type RecipeIngredientOption} from '@/lib/recipe-cost';
 import './recipe-ingredient-quick-pick.css';
 
-export default function RecipeIngredientQuickPick({label,name,code,options,disabled,choose,create}:{
- label:string;name:string;code?:string;options:RecipeIngredientOption[];disabled?:boolean;
+export default function RecipeIngredientQuickPick({storeId,label,name,code,options,disabled,choose,create}:{
+ storeId?:string;label:string;name:string;code?:string;options:RecipeIngredientOption[];disabled?:boolean;
  choose:(option:RecipeIngredientOption)=>void;
  create?:(name:string,requestId:string)=>Promise<RecipeIngredientOption>;
 }){
@@ -13,8 +17,25 @@ export default function RecipeIngredientQuickPick({label,name,code,options,disab
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const request=useRef<{name:string;id:string}|null>(null);
  const term=recipeIngredientNameKey(query||'');
- const results=query===null?[]:options.filter(item=>[item.name,item.ingredient_code||'',...(item.aliases||[])].some(value=>recipeIngredientNameKey(value).includes(term))).slice(0,20);
- const canCreate=!!create&&!!term&&!options.some(item=>[item.name,...(item.aliases||[])].some(value=>recipeIngredientNameKey(value)===term));
+ const [catalog,setCatalog]=useState<Row[]>([]);
+ const [selection,setSelection]=useState<Selection>();
+ const opened=query!==null;
+ useEffect(()=>{
+  if(!storeId||!opened)return;
+  const controller=new AbortController();
+  void supabase.rpc('get_purchase_catalog_baseline' as never,{p_store_id:storeId} as never).abortSignal(controller.signal).then(({data})=>{
+   if(!controller.signal.aborted&&Array.isArray(data))setCatalog(data as Row[]);
+  });
+  return ()=>controller.abort();
+ },[storeId,opened]);
+ const mapped=(option:RecipeIngredientOption)=>catalog.find(row=>option.ingredient_code&&[row.item_code,row.legacy_item_code].includes(option.ingredient_code));
+ const choices=query===null?[]:options.flatMap(item=>{
+  const row=mapped(item);
+  if(row?.archived||!row&&catalog.some(r=>item.ingredient_code&&aliases(r).includes(item.ingredient_code)))return [];
+  return row?[{...item,name:titleOf(row),aliases:[...(item.aliases||[]),...aliases(row),item.name],ingredient_code:row.item_code||item.ingredient_code}]:[item];
+ });
+ const results=choices.filter(item=>[item.name,item.ingredient_code||'',...(item.aliases||[])].some(value=>recipeIngredientNameKey(value).includes(term))).slice(0,20);
+ const canCreate=!!create&&!!term&&!choices.some(item=>[item.name,...(item.aliases||[])].some(value=>recipeIngredientNameKey(value)===term));
  function select(option:RecipeIngredientOption){choose(option);setQuery(null);setError('');}
  async function add(){
   const next=query?.trim();
@@ -31,10 +52,11 @@ export default function RecipeIngredientQuickPick({label,name,code,options,disab
    onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Escape'){event.stopPropagation();setQuery(null);}if(event.key==='Enter'&&results.length===1){event.preventDefault();select(results[0]);}}}/>
   {code&&<small>品號 {code}</small>}
   {query!==null&&<div className="recipe-ingredient-quick-options">
-   {results.map(item=><button type="button" key={item.key} onClick={()=>select(item)}><strong>{item.name}</strong><small>品號 {item.ingredient_code}{item.price? ` · NT$ ${(item.price.cost_price??item.price.price).toLocaleString('zh-TW',{maximumFractionDigits:6})}／${item.price.unit}`:' · 待進價'}</small></button>)}
+   {results.map(item=>{const row=mapped(item);return <div className="catalog-option" key={item.key}><button type="button" key={item.key} onClick={()=>select(item)}><strong>{item.name}</strong><small>品號 {item.ingredient_code}{item.price? ` · NT$ ${(item.price.cost_price??item.price.price).toLocaleString('zh-TW',{maximumFractionDigits:6})}／${item.price.unit}`:' · 待進價'}</small></button>{row?.can_manage&&!disabled&&<CatalogMenu row={row} open={setSelection}/>}</div>})}
    {canCreate&&<button type="button" disabled={busy} onClick={()=>void add()}>{busy?'建立中…':`＋ 新增「${query.trim()}」`}</button>}
    {!results.length&&!canCreate&&<small>找不到有品號的品項</small>}
    {error&&<small role="alert">{error}</small>}
   </div>}
+  {selection&&storeId&&<CatalogDialog selection={selection} rows={catalog} storeId={storeId} close={()=>setSelection(undefined)} updated={setCatalog}/>}
  </div>;
 }

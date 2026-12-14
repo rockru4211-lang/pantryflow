@@ -1,5 +1,6 @@
 'use client';
 
+import {CatalogDialog,type Selection} from './catalog-actions';
 import {Fragment,useState} from 'react';
 import './purchase-baseline-table.css';
 import RecipeRowMenu from './recipe-row-menu';
@@ -8,6 +9,7 @@ import RecipeModal from './recipe-modal';
 export type PurchaseBaselineRow={
  cost_amount?:number|null;cost_unit?:string|null;unit_cost?:number|null;
  store_alias?:string;glass_ml?:number|null;gift_ml?:number|null;
+ catalog_aliases?:{name:string;display?:string;code?:string;legacy?:string;supplier?:string}[];
  source_row:number;
  item_code?:string|null;
  legacy_item_code?:string|null;
@@ -34,7 +36,7 @@ const categories=['食材','耗材','酒水'] as const;
 const emptyNewItem={item_name:'',category:'食材' as PurchaseBaselineRow['category'],supplier_name:'',specification:'',purchase_unit:''};
 export type NewPurchaseCatalogItem=typeof emptyNewItem;
 
-export default function PurchaseBaselineTable({rows,archived=false,save,saveUnits,create,storeName}:{create?:(item:NewPurchaseCatalogItem,requestId:string)=>Promise<void>;storeName?:string;saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
+export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=false,save,saveUnits,create,storeName}:{storeId?:string;onCatalog?:(rows:PurchaseBaselineRow[])=>void;create?:(item:NewPurchaseCatalogItem,requestId:string)=>Promise<void>;storeName?:string;saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
  const [supplier,setSupplier]=useState('');
  const [newItem,setNewItem]=useState<NewPurchaseCatalogItem|null>(null);
  const [createRequest,setCreateRequest]=useState('');
@@ -72,6 +74,7 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
   catch{report('未確認儲存，請重新整理後核對品項與權限。');}finally{setBusy(false);}
  }
  const [fold,toggle]=useState<Record<string,boolean>>({});
+ const [selection,setSelection]=useState<Selection>();
  const visible=rows.filter(row=>!!row.archived===archived);
  const manageable=visible.some(row=>row.can_manage);
  const columnCount=manageable?7:6;
@@ -100,7 +103,7 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
  const groups=new Map<string,PurchaseBaselineRow[]>();
  for(const row of visible){
   if((pending&&row.cost_amount)||(supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
-   (query&&!normalize([itemName(row),row.store_alias,row.item_name,row.specification,row.item_code,row.legacy_item_code].join(' ')).includes(query)))continue;
+   (query&&!normalize([itemName(row),row.store_alias,row.item_name,row.specification,row.item_code,row.legacy_item_code,...(row.catalog_aliases||[]).flatMap(a=>[a.name,a.display,a.code,a.legacy])].join(' ')).includes(query)))continue;
   const group=groups.get(row.supplier_name)||[];
   group.push(row);
   groups.set(row.supplier_name,group);
@@ -137,7 +140,7 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
   }catch{report('匯出失敗，請重新嘗試。');}finally{setExporting(false);}
  }
  const replacementOptions=editor?rows.filter(row=>!row.archived&&row.source_row!==editor.row.source_row&&
-  (String(row.source_row)===replacement||normalize([itemName(row),row.supplier_name,row.item_code,row.legacy_item_code].join(' ')).includes(normalize(replacementQuery)))):[];
+  (String(row.source_row)===replacement||normalize([itemName(row),row.supplier_name,row.item_code,row.legacy_item_code,...(row.catalog_aliases||[]).flatMap(a=>[a.name,a.display,a.code,a.legacy])].join(' ')).includes(normalize(replacementQuery)))):[];
  return <section className="ingredient-price-sheet purchase-baseline" aria-label={archived?"移至歷史的共用品項":"使用中共用品項"}>
   {archived&&<h2>從使用中移至歷史的品項</h2>}
   <div className="purchase-baseline-filters">
@@ -176,8 +179,10 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
      {manageable&&<td>{row.can_manage&&<RecipeRowMenu label={`${itemName(row)} 的操作`}>
       {archived?<button type="button" onClick={()=>open(row,'restore')}>恢復使用</button>:<>
        <button type="button" onClick={()=>open(row,'edit')}>編輯品項</button>
+       {storeId&&onCatalog&&<button type="button" disabled={unitEdit} onClick={()=>setSelection({row,action:'merge'})}>合併品項</button>}
        <button type="button" onClick={()=>open(row,'substitute')}>設定替代品</button>
        <button type="button" className="text-red-700" onClick={()=>open(row,'archive')}>移至歷史</button>
+       {storeId&&onCatalog&&<button type="button" className="text-red-700" disabled={unitEdit} onClick={()=>setSelection({row,action:'delete'})}>刪除品項</button>}
       </>}
      </RecipeRowMenu>}</td>}
     </tr>;})}
@@ -224,5 +229,6 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
      <button type="submit" disabled={busy}>{busy?'儲存中…':editor.action==='archive'?'確認移至歷史':editor.action==='restore'?'確認恢復':'儲存'}</button></footer>
    </form>
   </RecipeModal>}
+  {selection&&storeId&&onCatalog&&<CatalogDialog selection={selection} rows={rows} storeId={storeId} close={()=>setSelection(undefined)} updated={onCatalog}/>}
  </section>;
 }
