@@ -231,3 +231,20 @@
 .receipt-supplier-picker .receipt-create-supplier select { min-width: 0; width: 100%; }
 .receipt-focused-row > td { background: var(--beape-selected, #f4ede3); }
 .receipt-focused-row { scroll-margin-block: 42px 12px; }
+
+/* Keep the receipt and its five everyday columns visible together. */
+.receipt-manual-workbench.receipt-unified-workbench:not(.extra-columns) .receipt-review-lines table{min-width:580px}
+.receipt-unified-workbench:not(.extra-columns) .receipt-review-lines th:is(:nth-child(2),:nth-child(3)){width:76px}
+.receipt-unified-workbench:not(.extra-columns) .receipt-review-lines th:is(:nth-child(5),:nth-child(6)){width:96px}
+.receipt-unified-workbench .receipt-review-lines [hidden]{display:none!important}
+.receipt-unified-workbench .receipt-item-picker>button.receipt-quick-option{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}
+.receipt-quick-option span:last-child{white-space:nowrap}
+.receipt-quick-option small{display:block;margin-top:3px}
+.receipt-unified-workbench .receipt-item-picker>button[data-highlight=true],
+.receipt-unified-workbench .receipt-item-picker>button.receipt-create-option:hover{background:#f6ecdc;color:#573b2b}
+.receipt-unified-workbench .receipt-item-picker>button.receipt-create-option{font-weight:600;border-top:1px solid #ede4d9}
+.receipt-common-options{display:flex;gap:6px;flex-wrap:wrap;max-height:200px;overflow:auto;padding-block:8px}
+.receipt-common-options button{border:1px solid #ded2c5;border-radius:6px;background:white;padding:8px 12px;color:inherit;text-align:left;cursor:pointer}
+.receipt-common-options small{display:block;color:var(--beape-muted);margin-top:3px}
+.receipt-common-options button:hover{background:#f6ecdc}
+.receipt-review-edit .receipt-first-input{width:100%;margin:4px 0}
