@@ -4,6 +4,7 @@ import './code-management.css';
 
 import {useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {ArrowLeft, Upload, X} from 'lucide-react';
+import {readPurchaseCatalogCodes} from '@/lib/purchase-catalog-code-reader';
 import {supabase} from '@/lib/supabase-browser';
 import {appError, readWorkspace, writeOperation, type AppStore} from '@/lib/app-workspace';
 import {emptyRecipe, linkRecipePreps, recipeDisplayName, recipeComponents, recipeIngredientOptions, retainRecipeComponentOrder, type RecipeCard, type RecipeDocument, type RecipeWorkspace} from '@/lib/recipe-cost';
@@ -57,7 +58,7 @@ function RecipeWorkspaceSession({initialRecipeId,initialSearch,store,userId,tool
   // Show saved costs immediately while the separate automatic trial refreshes.
   if(!refreshPrices)return {...cloudRef.current,...saved,prices:cloudRef.current.prices,products:cloudRef.current.products,ingredients:cloudRef.current.ingredients,pricing_loaded:cloudRef.current.pricing_loaded??false};
   // Price loading may fail independently. It never erases the saved recipe costs.
-  if(!pricingFlight.current)pricingFlight.current=Promise.all([readWorkspace<Partial<RecipeWorkspace>>(store.id,'recipes.pricing'),readWorkspace<Partial<RecipeWorkspace>>(store.id,'recipes.catalog')]).then(([prices,catalog])=>({...catalog,...prices})).finally(()=>{pricingFlight.current=null;});
+  if(!pricingFlight.current)pricingFlight.current=Promise.all([readWorkspace<Partial<RecipeWorkspace>>(store.id,'recipes.pricing'),readWorkspace<Partial<RecipeWorkspace>>(store.id,'recipes.catalog'),readPurchaseCatalogCodes(store.id).catch(()=>({}))]).then(([prices,catalog,purchaseCatalogCodes])=>({...catalog,...prices,purchaseCatalogCodes})).finally(()=>{pricingFlight.current=null;});
   try{
    const pricing=await pricingFlight.current,complete={...saved,...pricing,recipes:saved.recipes.map(card=>({...card,...pricing.latest_costs?.find(row=>row.id===card.id)}))};
    if(mounted.current&&sequence===readSequence.current){cloudRef.current=complete;setCloud(complete);setPriceError('');}

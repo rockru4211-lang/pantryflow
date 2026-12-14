@@ -5,6 +5,7 @@ import {writeOperation} from './app-workspace';
 import {emptySupplier,supplierPayload} from './supplier-directory';
 import {supplierCategory,type SupplierCategory} from './supplier-categories';
 import {operationDeadline} from './operation-deadline';
+import {readPurchaseCatalogCodes} from './purchase-catalog-code-reader';
 import {receiptRead,receiptReadRows} from './receipt-read';
 import type {ReceiptAccount} from './receipt-accounting';
 import {receiptPriceChangePrompt,type ReceiptPriceChange} from './receipt-review';
@@ -72,7 +73,17 @@ export async function readSharedReceiptProducts(storeId:string,signal:AbortSigna
  },signal);
 }
 
-export async function readIngredientMatching(storeId:string,signal:AbortSignal){const r=await receiptRead(s=>client.rpc('get_baihuayuan_ingredient_matching',{p_store_id:storeId}).abortSignal(s),signal);if(r.error)throw r.error;return r.data as unknown as import('./receipt-ingredient-matching').IngredientMatching;}
+export async function readIngredientMatching(storeId:string,signal:AbortSignal){
+ const [result,codes]=await Promise.all([
+  receiptRead(s=>client.rpc('get_baihuayuan_ingredient_matching',{p_store_id:storeId}).abortSignal(s),signal),
+  readPurchaseCatalogCodes(storeId,signal).catch(()=>undefined),
+ ]);
+ if(result.error)throw result.error;
+ const matching=result.data as unknown as import('./receipt-ingredient-matching').IngredientMatching;
+ return {...matching,ingredients:matching.ingredients.map(item=>({
+  ...item,catalog_code:codes?.[item.canonical_code||item.ingredient_code||'']?.code,
+ }))};
+}
 
 export async function addReceiptItems(storeId:string,batchId:string,data:Json,items:Json,requestId:string){
  const r=await operationDeadline(signal=>client.rpc('add_baihuayuan_receipt_items',{p_store_id:storeId,p_batch_id:batchId,p_data:data,p_items:items,p_request_id:requestId}).abortSignal(signal));

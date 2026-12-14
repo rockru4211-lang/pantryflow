@@ -2,7 +2,7 @@ import {canonicalIngredient,canonicalIngredientGroups} from './ingredient-identi
 import {parsePurchaseSpecification} from './purchase-specification.ts';
 import {recipeFactor,recipeUnit} from './recipe-model.ts';
 import type {ReviewDraft} from './receipt-review.ts';
-export type MatchIngredient={id:string;ingredient_code?:string;canonical_ingredient_id?:string|null;canonical_code?:string;name:string;unit:string;category:string;aliases:string[];recipe_aliases?:string[];reviewed_name?:string|null;reviewed_aliases?:string[];archived?:boolean;purchase?:{unit:string;content_quantity?:number;content_unit?:string}|null};
+export type MatchIngredient={id:string;catalog_code?:string;ingredient_code?:string;canonical_ingredient_id?:string|null;canonical_code?:string;name:string;unit:string;category:string;aliases:string[];recipe_aliases?:string[];reviewed_name?:string|null;reviewed_aliases?:string[];archived?:boolean;purchase?:{unit:string;content_quantity?:number;content_unit?:string}|null};
 export type IngredientBinding={stopped?:boolean;supplier:string;name:string;unit:string;specification:string;ingredient_id:string;revision:number};
 export type IngredientMatching={ingredients:MatchIngredient[];bindings:IngredientBinding[]};
 export const emptyIngredientMatching:IngredientMatching={ingredients:[],bindings:[]};
@@ -122,10 +122,10 @@ export function searchReceiptIngredients(catalog:IngredientMatching,supplier:str
  const candidates=options.flatMap(ingredient=>{
   const remembered=vendorNames.get(ingredient.id)||[];
   const names=[ingredientLabel(ingredient.name),...ingredient.aliases,...remembered];
-  const exact=[...names,ingredient.canonical_code||'',ingredient.ingredient_code||''].some(name=>compactText(name)===key);
+  const exact=[...names,ingredient.catalog_code||'',ingredient.canonical_code||'',ingredient.ingredient_code||''].some(name=>compactText(name)===key);
   const equivalent=!!key&&sameNamedPurchase(ingredient,query,line,names);
   const similar=!!key&&remembered.length>0&&names.some(name=>similarReceiptItemName(name,query));
-  const includes=[...names,ingredient.canonical_code||'',ingredient.ingredient_code||''].some(name=>compactText(name).includes(key));
+  const includes=[...names,ingredient.catalog_code||'',ingredient.canonical_code||'',ingredient.ingredient_code||''].some(name=>compactText(name).includes(key));
   return includes||similar||equivalent?[{ingredient,similar:!exact&&(similar||equivalent),rank:exact?0:equivalent?1:similar?2:3}]:[];
  });
  const reviewed=candidates.filter(({ingredient})=>sameReviewedReceiptName(ingredient,query,line.unit,line.specification));
