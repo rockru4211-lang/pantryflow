@@ -58,8 +58,12 @@ export function ExpiryFoodList({
     </div>
   );
 }
-export function WasteHistoryRows({rows,onOpen}:{rows:WasteRecord[];onOpen:(row:WasteRecord)=>void}) {
- return <div className="shell-card shell-list">{rows.map(r=><button type="button" className="shell-list-row" key={r.id} onClick={()=>onOpen(r)}><span><strong>{r.name} {r.quantity} {r.unit}</strong><small>{r.reason}・{r.actor_name}・{r.work_date}</small>{r.review_status==="PENDING"&&<small>待行政確認金額與庫存</small>}</span><b aria-hidden="true">›</b></button>)}</div>;
+export function WasteHistoryRows({rows,onOpen,renderAction}:{renderAction?:(row:WasteRecord)=>React.ReactNode;rows:WasteRecord[];onOpen:(row:WasteRecord)=>void}) {
+ return <div className="shell-card shell-list">{rows.map(r=>{
+ const action=renderAction?.(r);
+ const entry=<button type="button" style={action?{gridTemplateColumns:'minmax(0,1fr) auto',border:0}:undefined} className="shell-list-row" key={r.id} onClick={()=>onOpen(r)}><span><strong>{r.name} {r.quantity} {r.unit}</strong><small>{r.reason}・{r.actor_name}・{r.work_date}</small>{r.review_status==="PENDING"&&<small>待行政確認金額與庫存</small>}</span><b aria-hidden="true">›</b></button>;
+ return action?<div key={r.id} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",alignItems:"center",borderBottom:"1px solid #eadfd5"}}>{entry}{action}</div>:entry;
+ })}</div>;
 }
 export function WasteDetail({row,audit,showAmount}:{row:WasteRecord;audit:boolean;showAmount:boolean}) {
  return <section className="shell-card result-list"><div><span>品項</span><strong>{row.name}</strong></div><div><span>數量</span><strong>{row.quantity} {row.unit}</strong></div><div><span>原因</span><strong>{row.reason}</strong></div><div><span>經手人</span><strong>{row.actor_name}</strong></div><div><span>廢棄日期</span><strong>{row.work_date}</strong></div><div><span>建檔時間</span><strong>{displayTime(row.created_at)}</strong></div>
