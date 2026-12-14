@@ -31,9 +31,27 @@ export type BaselineAction='edit'|'substitute'|'archive'|'restore';
 type SaveItem=(row:PurchaseBaselineRow,action:BaselineAction,values?:Record<string,string|number|null>)=>Promise<void>;
 const itemName=(row:PurchaseBaselineRow)=>row.category==='酒水'?row.item_name:row.display_name||row.item_name;
 const categories=['食材','耗材','酒水'] as const;
+const emptyNewItem={item_name:'',category:'食材' as PurchaseBaselineRow['category'],supplier_name:'',specification:'',purchase_unit:''};
+export type NewPurchaseCatalogItem=typeof emptyNewItem;
 
-export default function PurchaseBaselineTable({rows,archived=false,save,saveUnits,storeName}:{storeName?:string;saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
+export default function PurchaseBaselineTable({rows,archived=false,save,saveUnits,create,storeName}:{create?:(item:NewPurchaseCatalogItem,requestId:string)=>Promise<void>;storeName?:string;saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
  const [supplier,setSupplier]=useState('');
+ const [newItem,setNewItem]=useState<NewPurchaseCatalogItem|null>(null);
+ const [createRequest,setCreateRequest]=useState('');
+ const [createError,setCreateError]=useState('');
+ function updateNewItem(item:NewPurchaseCatalogItem){
+  setNewItem(item);setCreateRequest(crypto.randomUUID());setCreateError('');
+ }
+ async function submitNewItem(){
+  if(!create||!newItem||busy)return;
+  setBusy(true);setCreateError('');
+  try{
+   await create(newItem,createRequest);
+   setNewItem(null);setSearch(newItem.item_name.trim());setSupplier('');setCategory('');filterPending(false);toggle({});
+   setNotice('已新增品項並產生品號。');
+  }catch(error){setCreateError(error instanceof Error?error.message:'新增未確認，請重試。');}
+  finally{setBusy(false);}
+ }
  const [editor,setEditor]=useState<{row:PurchaseBaselineRow;action:BaselineAction}|null>(null);
  const [draft,setDraft]=useState({store_alias:'',wine:'no',display_name:'',category:'食材',specification:'',purchase_unit:''});
  const [replacement,setReplacement]=useState('');
@@ -76,6 +94,8 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
  const [search,setSearch]=useState('');
  const normalize=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').toLowerCase();
  const query=normalize(search);
+ const newName=normalize(newItem?.item_name||'');
+ const similarItems=newName?rows.filter(row=>normalize(row.item_name)===newName||normalize(itemName(row))===newName):[];
  const suppliers=[...new Set(visible.map(row=>row.supplier_name))];
  const groups=new Map<string,PurchaseBaselineRow[]>();
  for(const row of visible){
@@ -132,6 +152,7 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
    <button type="button" className="catalog-export" title="依目前篩選匯出 Excel，包含已收合的供應商" disabled={exporting||!exportRows.length||!!Object.keys(changes).length} onClick={()=>void exportDetails()}>{exporting?'匯出中…':'匯出明細（'+exportRows.length+'）'}</button>
    {Object.keys(changes).length>0&&<small>請先儲存或取消換算編輯再匯出</small>}
    {manageable&&saveUnits&&(unitEdit?<><button disabled={busy||!Object.keys(changes).length} onClick={()=>void submitUnits()}>儲存換算（{Object.keys(changes).length}）</button><button disabled={busy} onClick={()=>{change({});editUnits(false);report('')}}>取消</button></>:<button onClick={()=>{editUnits(true);report('')}}>批次編輯</button>)}
+   {create&&!archived&&<button type="button" disabled={busy||unitEdit} onClick={()=>{setNotice('');updateNewItem({...emptyNewItem,supplier_name:supplier,category:categories.find(value=>value===category)||'食材'});}}>＋ 新增品項</button>}
    <span role="status">{message}</span>
   </div>
   <div className="price-sheet-scroll"><table className="purchase-baseline-grid">
@@ -163,6 +184,20 @@ export default function PurchaseBaselineTable({rows,archived=false,save,saveUnit
    </Fragment>)}{!groups.size&&<tr><td colSpan={columnCount}>沒有符合的品項。</td></tr>}</tbody>
   </table></div>
   {notice&&<p role="status">{notice}</p>}
+  {newItem&&<RecipeModal title="新增品項" className="ingredient-compact-modal" busy={busy} onClose={()=>setNewItem(null)}>
+   <form className="purchase-baseline-editor" onSubmit={event=>{event.preventDefault();void submitNewItem();}}>
+    <label>貨單品名<input required maxLength={200} data-initial-focus disabled={busy} value={newItem.item_name} onChange={event=>updateNewItem({...newItem,item_name:event.target.value})}/></label>
+    <label>分類<select disabled={busy} value={newItem.category} onChange={event=>updateNewItem({...newItem,category:event.target.value as NewPurchaseCatalogItem['category']})}>{categories.map(value=><option key={value}>{value}</option>)}</select></label>
+    <label>供應商（選填）<input maxLength={200} list="new-price-suppliers" disabled={busy} value={newItem.supplier_name} onChange={event=>updateNewItem({...newItem,supplier_name:event.target.value})}/></label>
+    <datalist id="new-price-suppliers">{suppliers.map(name=><option key={name} value={name}/>)}</datalist>
+    <label>規格（選填）<input maxLength={500} disabled={busy} value={newItem.specification} onChange={event=>updateNewItem({...newItem,specification:event.target.value})}/></label>
+    <label>進貨單位（選填）<input maxLength={80} disabled={busy} value={newItem.purchase_unit} onChange={event=>updateNewItem({...newItem,purchase_unit:event.target.value})}/></label>
+    {similarItems.length>0&&<div role="status"><strong>已有同名品項，請核對規格</strong><ul>{similarItems.map(row=><li key={row.source_row}>{[row.item_code,row.item_name,row.specification,row.purchase_unit,row.archived?'歷史紀錄':'使用中'].filter(Boolean).join(' · ')}</li>)}</ul></div>}
+    <small>品號由系統產生，兩店共用。未有進貨價時顯示待補。</small>
+    {createError&&<p role="alert">{createError}</p>}
+    <footer className="ingredient-compact-footer"><button type="button" disabled={busy} onClick={()=>setNewItem(null)}>取消</button><button type="submit" className="price-add" disabled={busy||!newItem.item_name.trim()}>{busy?'儲存中…':'新增品項'}</button></footer>
+   </form>
+  </RecipeModal>}
   {editor&&<RecipeModal title={{edit:'編輯品項',substitute:'設定替代品',archive:'移至歷史',restore:'恢復使用'}[editor.action]} className="ingredient-compact-modal" busy={busy} onClose={()=>setEditor(null)}>
    <form className="purchase-baseline-editor" onSubmit={event=>{event.preventDefault();void submit();}}>
     <strong>{itemName(editor.row)} · {editor.row.supplier_name}</strong>

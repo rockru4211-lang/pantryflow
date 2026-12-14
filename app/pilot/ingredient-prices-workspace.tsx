@@ -10,7 +10,7 @@ import CodeManagement from './code-management';
 import {SupplyRecords,PriceChanges} from './ingredient-hub-records';
 import './code-management.css';
 import IngredientPriceSheet from './ingredient-price-sheet';
-import PurchaseBaselineTable,{type PurchaseBaselineRow,type BaselineAction} from './purchase-baseline-table';
+import PurchaseBaselineTable,{type PurchaseBaselineRow,type BaselineAction,type NewPurchaseCatalogItem} from './purchase-baseline-table';
 import {coalescedRead} from '@/lib/coalesced-read';
 import {recipeAliasUpdate,usageNamesError,type IngredientUsageNames} from '@/lib/ingredient-usage-names';
 import {operationDeadline} from '@/lib/operation-deadline';
@@ -88,6 +88,17 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   setBaseline(result.data as PurchaseBaselineRow[]);
  }
 
+ async function createBaseline(item:NewPurchaseCatalogItem,requestId:string){
+  const result=await operationDeadline(signal=>supabase.rpc('create_purchase_catalog_item' as never,{
+   p_store_id:store.id,p_item:item,p_request_id:requestId,
+  } as never).abortSignal(signal));
+  if(result.error?.message.includes('DUPLICATE_CATALOG_ITEM')){
+   void loadBaseline();throw Error('使用中或歷史紀錄已有相同品項，請沿用原品號。');
+  }
+  if(result.error?.code==='42501')throw Error('目前帳號沒有新增品項的權限。');
+  if(result.error||!Array.isArray(result.data))throw Error('新增未確認，請重試。');
+  setBaseline(result.data as PurchaseBaselineRow[]);
+ }
  const [catalog,setCatalog]=useState<PriceSheetData>(emptyPriceSheet),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[user,setUser]=useState(''),[syncing,setSyncing]=useState(false);
  const [supplierProfiles,setSupplierProfiles]=useState<PriceSupplierProfile[]>([]);
  const [countDisplay,setCountDisplay]=useState<ReadonlyMap<string,CountDisplay>>();
@@ -206,7 +217,7 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  {tab==='changes'&&loaded&&<PriceChanges data={catalog}/>}
  {tab==='prices'&&sharedStore&&baseline===undefined&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
 
- {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable rows={baseline} storeName={store.name} save={saveBaseline} saveUnits={async changes=>{
+ {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable rows={baseline} storeName={store.name} save={saveBaseline} create={baseline.some(row=>row.can_manage)?createBaseline:undefined} saveUnits={async changes=>{
  const result=await operationDeadline(signal=>supabase.rpc('save_catalog_units' as never,{p_store_id:store.id,p_changes:changes} as never).abortSignal(signal));
  if(result.error||!Array.isArray(result.data))throw Error('換算未儲存');
  setBaseline(result.data as PurchaseBaselineRow[]);
