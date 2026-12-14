@@ -70,7 +70,9 @@ export type ExpiryWastePage =
   | "waste-detail"
   | "history"
   | "erp";
-type RecordFlag={entity_id:string;state:'LIVE'|'TEST'|'REMOVED';reason:string|null;updated_at:string};
+type WasteState='LIVE'|'TEST'|'REMOVED';
+type WasteWithState=WasteRecord & {record_state?:WasteState;can_remove_pending_waste?:boolean};
+const stateOfWaste=(row:WasteWithState)=>row.record_state??'LIVE';
 const changed = "pantryflow-expiry-waste-changed";
 function useWorkspace(storeId: string, from: string, until: string) {
   const [data, setData] = useState<ExpiryWorkspaceData | null>(null),
@@ -131,7 +133,7 @@ function useWorkspace(storeId: string, from: string, until: string) {
       document.removeEventListener("visibilitychange", refreshVisible);
     };
   }, [refresh]);
-  return { data, error, refresh };
+  return { data, error, refresh, setData };
 }
 function Intro({
   title,
@@ -196,7 +198,7 @@ export default function ExpiryWasteWorkspace({
       filter === "today"
         ? [today, today]
         : monthRange(filter === "month" ? today.slice(0, 7) : month);
-  const { data, error, refresh } = useWorkspace(storeId, range[0], range[1]);
+  const { data, error, refresh, setData } = useWorkspace(storeId, range[0], range[1]);
   const [item, setItem] = useState<ExpiryItem | null>(null),
     [risk, setRisk] = useState<RiskLocation | null>(null),
     [issueType, setIssueType] = useState<"LABEL" | "OTHER">("LABEL");
@@ -234,12 +236,43 @@ export default function ExpiryWasteWorkspace({
   const [wasteBackfillOpen,setWasteBackfillOpen]=useState(false);
   const [wasteBackfill,setWasteBackfill]=useState({occurred_at:"",product_id:"",quantity:"",unit:"",reason:wasteReasons[0],unit_price:"",original_actor_name:"",backfill_reason:"門市漏登",note:""});
   const [wasteRecordView,setWasteRecordView]=useState<'LIVE'|'TEST'|'REMOVED'>('LIVE');
-  const [wasteFlags,setWasteFlags]=useState<Record<string,RecordFlag>>({});
   const [wasteFlagBusy,setWasteFlagBusy]=useState<string|null>(null);
-  useEffect(()=>{let active=true;async function loadWasteFlags(){const{data:value,error:failure}=await supabase.rpc("get_baihuayuan_record_flags",{p_store_id:storeId,p_entity_type:"WASTE"});if(!active||failure)return;setWasteFlags(Object.fromEntries(((value||[]) as unknown as RecordFlag[]).map(flag=>[flag.entity_id,flag])));}void loadWasteFlags();return()=>{active=false};},[storeId]);
-  const wasteState=(id:string)=>wasteFlags[id]?.state||'LIVE';
-  const changeWasteState=async(id:string,state:'LIVE'|'TEST'|'REMOVED')=>{let reason:string|null=null;if(state==='REMOVED'){reason=window.prompt("請輸入移出原因，例如：重複建立、登記錯誤");if(!reason?.trim())return;}setWasteFlagBusy(id);setMessage("");const{error:failure}=await supabase.rpc("set_baihuayuan_record_state",{p_store_id:storeId,p_entity_type:"WASTE",p_entity_id:id,p_state:state,p_reason:reason});if(failure)setMessage(expiryError(failure));else setWasteFlags(prev=>({...prev,[id]:{entity_id:id,state,reason,updated_at:new Date().toISOString()}}));setWasteFlagBusy(null);};
-    const wasteDetail=selectedWasteDetail||(initialPage==='waste-detail'?data?.waste.find(w=>w.id===initialRecordId):null);
+  const wasteStates=new Map(data?.waste.map(w=>[w.id,stateOfWaste(w)]));
+  const wasteState=(id:string)=>wasteStates.get(id)??'LIVE';
+  const canDeleteWaste=(w:WasteWithState)=>!desktop&&w.can_remove_pending_waste===true&&w.review_status==='PENDING'&&wasteState(w.id)==='LIVE';
+  const changeWasteState=async(id:string,state:WasteState,pending?:WasteRecord)=>{
+    if(lock.current||wasteFlagBusy||busy||uncertain)return;
+    let reason:string|null=null;
+    if(pending){
+      if(!canDeleteWaste(pending)||id!==pending.id)return;
+      const w=pending;
+      if(!window.confirm(['確定刪除此筆廢棄？',w.store_name+' ・ '+w.work_date,w.name+' '+w.quantity+' '+w.unit+' ・ '+w.reason,w.actor_name+' ・ '+displayTime(w.created_at),'此筆將移出清單與統計，後勤可從「已移出」恢復。'].join('\n')))return;
+      reason='原紀錄誤登或重複登記';
+    }else if(state==='REMOVED'){
+      reason=window.prompt("請輸入移出原因，例如：重複建立、登記錯誤");if(!reason?.trim())return;
+    }
+    lock.current=true;setWasteFlagBusy(id);setMessage("");
+    try{
+      const{error:failure}=await supabase.rpc("set_baihuayuan_record_state",{p_store_id:storeId,p_entity_type:"WASTE",p_entity_id:id,p_state:pending?'REMOVE_PENDING_WASTE':state,p_reason:reason});
+      if(failure)throw failure;
+      setData(prev=>prev?{...prev,waste:prev.waste.map(w=>w.id===id?{...w,record_state:state}:w)}:prev);
+      if(pending&&page==='waste-detail'){
+        setWasteDetail(null);
+        if(initialRecordId)onBack();else setPage('history');
+      }
+      window.dispatchEvent(new Event(changed));
+    }catch(failure){
+      setMessage((failure as {message?:string})?.message?.includes('WASTE_NOT_REMOVABLE')?'此筆已確認或帳號無權刪除，請重新核對。':expiryError(failure));
+      void refresh(true);
+    }finally{lock.current=false;setWasteFlagBusy(null);}
+  };
+  const deleteWasteButton=(w:WasteRecord,detail=false)=>canDeleteWaste(w)?(
+    <button type="button" className={detail?'shell-secondary full':'text-button danger-text'}
+      style={detail?{width:'100%',marginTop:12,minHeight:46,color:'#a32f26',background:'#fff9f7',border:'1px solid #e7bdb6'}:{minWidth:54,minHeight:44,color:'#a32f26'}}
+      disabled={!!wasteFlagBusy||busy||uncertain} aria-label={detail?'刪除此筆廢棄':'刪除 '+w.name+' '+w.quantity+w.unit}
+      onClick={()=>void changeWasteState(w.id,'REMOVED',w)}>{wasteFlagBusy===w.id?'刪除中…':detail?'刪除此筆廢棄':'刪除'}</button>
+  ):null;
+  const wasteDetail=data?.waste.find(w=>w.id===(selectedWasteDetail?.id??initialRecordId))??selectedWasteDetail;
   const [historyBack, setHistoryBack] = useState<ExpiryWastePage>("waste");
   function go(next: ExpiryWastePage) {
     if(request.current||lock.current){setMessage("上次送出結果尚待確認，請先核對儲存結果。");return;}
@@ -1292,7 +1325,7 @@ export default function ExpiryWasteWorkspace({
     const workDate = restoredFields.work_date ?? today;
     const duplicate = data.waste.find(
       (w) =>
-        w.name === name && w.work_date === workDate && Math.abs(formOpenedAt - Date.parse(w.created_at)) < 30 * 60000,
+        stateOfWaste(w)==='LIVE' && w.name === name && w.work_date === workDate && Math.abs(formOpenedAt - Date.parse(w.created_at)) < 30 * 60000,
     );
     content = (
       <>
@@ -1499,6 +1532,7 @@ export default function ExpiryWasteWorkspace({
         {visibleWaste.length ? (
           <WasteHistoryRows
             rows={visibleWaste}
+            renderAction={row=>deleteWasteButton(row)}
             onOpen={row=>{setWasteDetail(row);go("waste-detail");}}
           />
         ) : (
@@ -1513,10 +1547,13 @@ export default function ExpiryWasteWorkspace({
         )}
       </>
     );
+  } else if(page==="waste-detail"&&(!wasteDetail||(!permissions.review&&wasteState(wasteDetail.id)!=='LIVE'))){
+    content=<>{rootBack()}<Empty>此筆廢棄已移出或不存在。</Empty></>;
   } else if (page === "waste-detail" && wasteDetail) {
     content=<><Back label={initialRecordId?returnLabel:"返回廢棄紀錄"} onBack={()=>initialRecordId?onBack():go('history')}/><Intro title="廢棄明細" badge={wasteDetail.review_status==="PENDING"?"待行政確認":"已確認"}/>{data.can_view_amount===true&&permissions.audit&&wasteDetail.review_status!=="PENDING"&&<button className="shell-secondary full" onClick={()=>setShowAmount(v=>!v)}>{showAmount?'隱藏金額':'顯示金額'}</button>}<WasteDetail row={wasteDetail} audit={permissions.audit} showAmount={showAmount&&data.can_view_amount===true&&permissions.audit}/>
-    {permissions.review&&<div className="record-detail-actions">{wasteState(wasteDetail.id)==='LIVE'?<><button type="button" className="text-button danger-text" disabled={wasteFlagBusy===wasteDetail.id} onClick={()=>void changeWasteState(wasteDetail.id,'REMOVED')}>移出正式資料</button></>:<button type="button" className="shell-secondary" disabled={wasteFlagBusy===wasteDetail.id} onClick={()=>void changeWasteState(wasteDetail.id,'LIVE')}>恢復為正式資料</button>}{wasteState(wasteDetail.id)==='TEST'&&<span className="record-flag test">測試</span>}{wasteState(wasteDetail.id)==='REMOVED'&&<span className="record-flag removed">已移出</span>}</div>}
-        {wasteDetail.review_status==="PENDING"&&permissions.review&&<form onSubmit={e=>{e.preventDefault();void confirmWaste(wasteDetail);}}><section className="shell-card transfer-form"><h2>行政確認廢棄</h2><p className="shell-note">系統由食材價格表帶入成本；只需核對數量，必要時覆寫成本。</p><label><span>確認數量</span><div className="transfer-quantity"><input type="number" min="0.001" step="0.001" value={wasteReviewDraft.quantity} onChange={e=>setWasteReviewDraft({...wasteReviewDraft,quantity:e.target.value})} required/><b>{wasteDetail.unit}</b></div></label><label><span>成本單價（食材價格表；必要時覆寫）</span><input type="number" min="0" step="any" value={wasteReviewDraft.unit_price} placeholder={wasteDetail.suggested_price===null||wasteDetail.suggested_price===undefined?"未提供":"建議 "+wasteDetail.suggested_price} onChange={e=>setWasteReviewDraft({...wasteReviewDraft,unit_price:e.target.value})}/></label><div className="shell-card" style={{padding:12,background:"var(--beape-canvas)"}}><span>廢棄金額</span><strong style={{display:"block",fontSize:22}}>{wasteReviewDraft.unit_price&&wasteReviewDraft.quantity?`NT${(Number(wasteReviewDraft.unit_price)*Number(wasteReviewDraft.quantity)).toLocaleString()}`:"未提供單價"}</strong></div><button className="shell-primary full" disabled={busy||uncertain}>{busy?"確認中…":"確認廢棄"}</button></section></form>}
+    {deleteWasteButton(wasteDetail,true)}
+    {permissions.review&&!canDeleteWaste(wasteDetail)&&(desktop||wasteState(wasteDetail.id)!=='LIVE')&&<div className="record-detail-actions">{wasteState(wasteDetail.id)==='LIVE'?<><button type="button" className="text-button danger-text" disabled={wasteFlagBusy===wasteDetail.id} onClick={()=>void changeWasteState(wasteDetail.id,'REMOVED')}>移出正式資料</button></>:<button type="button" className="shell-secondary" disabled={wasteFlagBusy===wasteDetail.id} onClick={()=>void changeWasteState(wasteDetail.id,'LIVE')}>恢復為正式資料</button>}{wasteState(wasteDetail.id)==='TEST'&&<span className="record-flag test">測試</span>}{wasteState(wasteDetail.id)==='REMOVED'&&<span className="record-flag removed">已移出</span>}</div>}
+        {wasteState(wasteDetail.id)==='LIVE'&&wasteDetail.review_status==="PENDING"&&permissions.review&&<form onSubmit={e=>{e.preventDefault();void confirmWaste(wasteDetail);}}><section className="shell-card transfer-form"><h2>行政確認廢棄</h2><p className="shell-note">系統由食材價格表帶入成本；只需核對數量，必要時覆寫成本。</p><label><span>確認數量</span><div className="transfer-quantity"><input type="number" min="0.001" step="0.001" value={wasteReviewDraft.quantity} onChange={e=>setWasteReviewDraft({...wasteReviewDraft,quantity:e.target.value})} required/><b>{wasteDetail.unit}</b></div></label><label><span>成本單價（食材價格表；必要時覆寫）</span><input type="number" min="0" step="any" value={wasteReviewDraft.unit_price} placeholder={wasteDetail.suggested_price===null||wasteDetail.suggested_price===undefined?"未提供":"建議 "+wasteDetail.suggested_price} onChange={e=>setWasteReviewDraft({...wasteReviewDraft,unit_price:e.target.value})}/></label><div className="shell-card" style={{padding:12,background:"var(--beape-canvas)"}}><span>廢棄金額</span><strong style={{display:"block",fontSize:22}}>{wasteReviewDraft.unit_price&&wasteReviewDraft.quantity?`NT${(Number(wasteReviewDraft.unit_price)*Number(wasteReviewDraft.quantity)).toLocaleString()}`:"未提供單價"}</strong></div><button className="shell-primary full" disabled={busy||uncertain}>{busy?"確認中…":"確認廢棄"}</button></section></form>}
     </>;
   } else if (page === "erp") {
     const rows = erpRows;
@@ -1769,7 +1806,7 @@ export function ExpiryWasteActivity({
           <WorkMonthPicker label="效期與廢棄紀錄月份" value={month} onChange={setMonth}/>
         </label>
         <div className="shell-card shell-list">
-          {row("廢棄紀錄", `${data.waste.length} 筆`, "history")}
+          {row("廢棄紀錄", `${data.waste.filter(w=>stateOfWaste(w)==='LIVE').length} 筆`, "history")}
         </div>
         <div className="shell-card timeline-list">
           {data.used.map((r) => (
