@@ -105,6 +105,15 @@ export function recipeEditorDisplayCost(document:RecipeDocument,workspace:Recipe
   return trial.amount!==null?trial:saved;
  });
  const subtotal=lines.reduce((sum,line)=>sum+(line.amount??0),0),missing=lines.length?lines.filter(line=>line.amount===null).length:1;
+ const saved=workspace.recipes.find(card=>card.id===recipeId);
+ const original=saved?.document;
+ const unchanged=original&&document.lines.length===original.lines.length&&document.lines.every(line=>{
+  const old=original.lines.find(item=>item.id===line.id);
+  return old&&JSON.stringify(old)===JSON.stringify(line);
+ });
+ if(unchanged&&!Object.keys(drafts).length&&saved?.cost.total!=null&&lines.every(line=>line.amount===saved.cost.lines.find(old=>old.id===line.id)?.amount||line.amount===null)){
+  return {lines,subtotal:saved.cost.subtotal,missing:saved.cost.missing,total:saved.cost.total};
+ }
  return {lines,subtotal,missing,total:missing?null:subtotal};
 }
 

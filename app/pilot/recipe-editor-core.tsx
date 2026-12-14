@@ -4,9 +4,10 @@ import './recipe-sizes.css';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Copy, Plus, Search, X} from 'lucide-react';
 import RecipeModal from './recipe-modal';
-import RecipePriceLookup from './recipe-price-lookup';
+import RecipeIngredientQuickPick from './recipe-ingredient-quick-pick';
+import {isHistoricalUsageLabel,uniqueCatalogCodes} from '@/lib/catalog-quick-pick';
 import {downloadDraftRecovery} from '@/lib/draft-download';
-import {recipeCostSummary,recipeUsageSummary,recipeKitchenLineName,recipeSizes,recipeSizeBase,recipeSizeView} from '@/lib/recipe-display';
+import {recipeCostSummary,recipeUsageSummary,recipeSizes,recipeSizeBase,recipeSizeView} from '@/lib/recipe-display';
 import RecipeLossControl,{type RecipeLinePanel} from './recipe-loss-control';
 import {recipeLossLabel} from '@/lib/recipe-loss';
 import {linkRecipeComponentUsage} from '@/lib/recipe-attachment';
@@ -14,7 +15,7 @@ import {recipeUnitMoney,type RecipePriceInput} from './recipe-price-editor';
 import RecipeInlinePrice,{recipeInputUnits} from './recipe-inline-price';
 import {recipeCostChange,recipeLockedPriceWorkspace,recipeEditorDisplayCost,recipeInitialPriceDrafts,recipeEditorPreview,recipePriceDraft,type RecipePriceDraft} from '@/lib/recipe-price-draft';
 export type {RecipePriceInput} from './recipe-price-editor';
-import {recipeLineCode,recipeNotesView,recipeUpdateNotes,recipeSourceUrl, recipeCost, recipeComponents, recipeDisplayName, recipePortionCost, recipePrepOptions, recipeYieldHint, recipeNoteText, recipeUnit, recipeIngredientOptions, recipeIngredientNameKey, type RecipeDocument, type RecipeLine, recipePurchaseDisplay, recipePurchaseUnitAmount, type RecipeWorkspace} from '@/lib/recipe-cost';
+import {recipeLineCode,recipeNotesView,recipeUpdateNotes,recipeSourceUrl, recipeCost, recipeComponents, recipeDisplayName, recipePortionCost, recipePrepOptions, recipeYieldHint, recipeNoteText, recipeUnit, recipeIngredientOptions, recipeIngredientNameKey, type RecipeDocument, type RecipeLine,type RecipeIngredientOption, recipePurchaseDisplay, type RecipeWorkspace} from '@/lib/recipe-cost';
 
 export const recipeMoney = (value:number|null) => value === null ? '—' : `NT$ ${value.toLocaleString('zh-TW', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
 const units = recipeInputUnits;
@@ -22,6 +23,7 @@ type Props = {
  storeId?:string; parentRecipeId?:string; document:RecipeDocument; recipeId:string; workspace:RecipeWorkspace; status:string; saving:boolean;
  onChange:(patch:Partial<RecipeDocument>)=>void;
  onBack:()=>void; backLabel?:string; onCopy:()=>void; onSave:()=>void;
+ onCreateIngredient?:(name:string,requestId:string)=>Promise<RecipeIngredientOption>;
  onPrice:(data:RecipePriceInput)=>Promise<boolean>;
  tools?:ReactNode; organizationFields?:ReactNode; fieldFlow?:ReactNode;
  draftKey?:string; registerPriceSave?:(handler:(()=>Promise<boolean>)|null)=>void;
@@ -30,10 +32,10 @@ type Props = {
  embedded?:boolean; locked?:boolean;readOnly?:boolean; onOpenPrep?:(id:string)=>void; onCreatePrep?:(name:string)=>void; excludedRecipeIds?:string[];
 };
 
-export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipeId,workspace,status,onChange,onBack,backLabel='食譜清單',onCopy,onSave,draftKey,registerPriceSave,initialComponentId,inlineComponent=false,renderComponent,onPriceDraftChange,embedded=false,locked=false,readOnly=false,onOpenPrep,onCreatePrep,excludedRecipeIds=[],onFillPrices,fillingPrices=false,fillNotice='',onAttachComponents,tools,organizationFields,fieldFlow}:Props){
+export default function RecipeEditor({parentRecipeId,document:doc,recipeId,workspace,status,onChange,onBack,backLabel='食譜清單',onCopy,onSave,draftKey,registerPriceSave,initialComponentId,inlineComponent=false,renderComponent,onPriceDraftChange,embedded=false,locked=false,readOnly=false,onOpenPrep,onCreatePrep,excludedRecipeIds=[],onFillPrices,fillingPrices=false,fillNotice='',onAttachComponents,tools,organizationFields,fieldFlow,onCreateIngredient}:Props){
  const notesView=useMemo(()=>recipeNotesView(doc.notes),[doc.notes]);
  const [originalOpen,setOriginalOpen]=useState(false);
- const [lookupLine,setLookupLine]=useState<string|null>(null),[methodEditing,setMethodEditing]=useState(false),[methodsOpen,setMethodsOpen]=useState(true);
+ const [methodEditing,setMethodEditing]=useState(false),[methodsOpen,setMethodsOpen]=useState(true);
  const sourceUrl=recipeSourceUrl(doc.source_url);
  const compact=!embedded&&!inlineComponent;
  const overview=!inlineComponent;
@@ -109,7 +111,7 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
  const yieldHintControl=showYieldHint&&<div className="recipe-yield-hint"><small>原食譜記載：製成{yieldHint.name} {yieldHint.quantity}{yieldHint.unit}</small><button type="button" className="text-button" onClick={()=>onChange({yield:yieldHint.quantity,unit:yieldHint.unit})}>採用 {yieldHint.quantity}{yieldHint.unit}</button></div>;
  const term=recipeIngredientNameKey(search);
  const {ingredients:catalogIngredients,products:catalogProducts,prices:catalogPrices,price_references:catalogReferences,price_candidates:catalogCandidates}=workspace;
- const ingredients=useMemo(()=>recipeIngredientOptions({ingredients:catalogIngredients,products:catalogProducts,prices:catalogPrices,price_references:catalogReferences,price_candidates:catalogCandidates,recipes:[],can_price:false}),[catalogIngredients,catalogProducts,catalogPrices,catalogReferences,catalogCandidates]);
+ const ingredients=useMemo(()=>uniqueCatalogCodes(recipeIngredientOptions({ingredients:catalogIngredients,products:catalogProducts,prices:catalogPrices,price_references:catalogReferences,price_candidates:catalogCandidates,recipes:[],can_price:false}).filter(item=>!isHistoricalUsageLabel(item.name)),item=>item.ingredient_code),[catalogIngredients,catalogProducts,catalogPrices,catalogReferences,catalogCandidates]);
  const products=picking?ingredients.filter(p=>`${p.ingredient_code||''} ${p.name} ${(p.aliases||[]).join(' ')} ${p.specification||''} ${p.price?.supplier_name||p.price?.source_ref?.supplier_name||''}`.normalize('NFKC').toLowerCase().includes(term)):[];
  const preps=picking?workspace.recipes.filter(r=>r.id!==recipeId&&!excludedRecipeIds.includes(r.id)&&r.document.kind==='prep'&&r.document.name.toLowerCase().includes(term)):[];
  useEffect(()=>{if(!focusLine.current)return;const target=root.current?.querySelector<HTMLInputElement>(`[data-quantity-id="${focusLine.current}"]`);target?.focus();target?.select();focusLine.current=null;},[doc.lines]);
@@ -123,12 +125,9 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
    return {...line,...(sized?shared:patch)};
   })});
  }
- function chooseIngredient(line:RecipeLine,name:string){
-  if(line.recipe_id){if(name!==line.name)updateLine(line.id,{name});return;}
-  const key=recipeIngredientNameKey(name);
-  const matches=recipeIngredientOptions(workspace).filter(p=>[p.name,...(p.recipeAliases||[])].some(value=>recipeIngredientNameKey(value)===key));
-  if(name===line.name&&(line.ingredient_id||line.product_id||matches.length!==1))return;
-  updateLine(line.id,{name,ingredient_id:matches.length===1?matches[0].ingredient_id:undefined,product_id:matches.length===1?matches[0].product_id:undefined});
+ function chooseIngredient(line:RecipeLine,item:RecipeIngredientOption){
+  if(line.ingredient_id===item.ingredient_id&&line.product_id===item.product_id&&line.name===item.name)return;
+  updateLine(line.id,{name:item.name,ingredient_id:item.ingredient_id,product_id:item.product_id});
   const drafts={...priceDraftRef.current};delete drafts[line.id];stashPrices(drafts);setPriceErrors({});onPriceDraftChange?.();
  }
  function mapIngredient(line:RecipeLine,product_id?:string){
@@ -175,9 +174,9 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
   const displayedPrice=draft.amount.trim()&&Number.isFinite(Number(draft.amount))?Number(draft.amount):null;
   return <article className={`recipe-row${result.reason?' recipe-row-pending':''}`} key={line.id} data-line-id={line.id}>
    <div className="recipe-row-main">
-    <div className="recipe-row-name">{line.recipe_id?<button type="button" className="recipe-name-button" aria-label={`查看${line.name}組成`} onClick={()=>{setExpandedPrep(line.recipe_id!);root.current?.querySelector('.recipe-component-tabs')?.scrollIntoView({block:'nearest',behavior:'smooth'});}}>{line.name}<span className="recipe-tag">配件</span><ChevronDown size={16}/></button>:<input aria-label={`第${index+1}項食材名稱`} list={`recipe-products-${recipeId}`} value={recipeKitchenLineName(line,workspace)} maxLength={160} onChange={e=>chooseIngredient(line,e.target.value)}/>}{!line.recipe_id&&supplierContext&&<small className="recipe-supplier-context">{supplierContext}</small>}{!worksheet&&recipeNoteText(line,doc.notes)&&<small className="recipe-source-micro">{recipeNoteText(line,doc.notes)}</small>}</div>
+    <div className="recipe-row-name">{line.recipe_id?<button type="button" className="recipe-name-button" aria-label={`查看${line.name}組成`} onClick={()=>{setExpandedPrep(line.recipe_id!);root.current?.querySelector('.recipe-component-tabs')?.scrollIntoView({block:'nearest',behavior:'smooth'});}}>{line.name}<span className="recipe-tag">配件</span><ChevronDown size={16}/></button>:<RecipeIngredientQuickPick label={`第${index+1}項食材名稱`} name={ingredients.find(item=>item.ingredient_id&&item.ingredient_id===line.ingredient_id)?.name||line.name} code={line.ingredient_id?recipeLineCode(line,workspace):undefined} options={ingredients} disabled={locked||readOnly} choose={item=>chooseIngredient(line,item)} create={workspace.can_price?onCreateIngredient:undefined}/>}{!line.recipe_id&&supplierContext&&<small className="recipe-supplier-context">{supplierContext}</small>}{!worksheet&&recipeNoteText(line,doc.notes)&&<small className="recipe-source-micro">{recipeNoteText(line,doc.notes)}</small>}</div>
     <div className="recipe-quantity"><input data-quantity-id={line.id} aria-label={`${line.name}用量`} type="number" inputMode="decimal" min="0" value={line.quantity} placeholder="用量" onChange={e=>updateLine(line.id,{quantity:e.target.value})}/><select aria-label={`${line.name}單位`} value={line.unit} onChange={e=>updateLine(line.id,{unit:e.target.value})}>{[...new Set([line.unit,...units])].map(u=><option key={u} value={u}>{u||'請選單位'}</option>)}</select>{renderLossLabel(line,'detail')}</div>
-    {workspace.can_price&&!line.recipe_id?<RecipeInlinePrice line={line} sourceText={doc.notes} draft={draft} workspace={lockedPrices} pending={!!priceDrafts[line.id]} error={priceErrors[line.id]} disabled={locked} onLookup={storeId&&!readOnly?()=>setLookupLine(line.id):undefined} onDiscard={()=>{const next={...priceDraftRef.current};delete next[line.id];stashPrices(next);setPriceErrors({});onPriceDraftChange?.();}} onChange={next=>editPrice(line,next)} onMap={product_id=>mapIngredient(line,product_id)}/>:<div className="recipe-unit-price"><span className="recipe-mobile-label">食材單價</span><span>{line.recipe_id?(result.amount!==null&&Number(line.quantity)>0?`${(result.amount/Number(line.quantity)).toLocaleString('zh-TW',{maximumFractionDigits:4})} 元／${line.unit}`:'依配件配方'):displayedPrice===null?'—':`${displayedPrice.toLocaleString('zh-TW',{maximumFractionDigits:6})} 元／${draft.unit}`}</span></div>}
+    {workspace.can_price&&!line.recipe_id?<RecipeInlinePrice line={line} sourceText={doc.notes} draft={draft} workspace={lockedPrices} pending={!!priceDrafts[line.id]} error={priceErrors[line.id]} disabled={locked} onDiscard={()=>{const next={...priceDraftRef.current};delete next[line.id];stashPrices(next);setPriceErrors({});onPriceDraftChange?.();}} onChange={next=>editPrice(line,next)} onMap={product_id=>mapIngredient(line,product_id)}/>:<div className="recipe-unit-price"><span className="recipe-mobile-label">食材單價</span><span>{line.recipe_id?(result.amount!==null&&Number(line.quantity)>0?`${(result.amount/Number(line.quantity)).toLocaleString('zh-TW',{maximumFractionDigits:4})} 元／${line.unit}`:'依配件配方'):displayedPrice===null?'—':`${displayedPrice.toLocaleString('zh-TW',{maximumFractionDigits:6})} 元／${draft.unit}`}</span></div>}
     <div className="recipe-row-cost" aria-live="polite"><span className="recipe-mobile-label">使用成本</span><strong>{result.amount===null?'—':recipeMoney(result.amount)}</strong>{result.amount===null&&result.reason&&<small>{result.reason}</small>}</div>
     {renderActions(line,index,'detail')}
    </div>
@@ -198,14 +197,28 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
  };
  function choosePick(name:string,unit:string,product_id?:string,recipe_id?:string,ingredient_id?:string){if(!worksheet){add(name,unit,product_id,recipe_id,ingredient_id);return;}setPicked({name,unit:unit||'g',product_id,recipe_id,ingredient_id});setPickedQuantity('');}
  const pickedCost=picked?recipeCost({...doc,lines:[{...picked,id:'preview',quantity:pickedQuantity}]},previewWorkspace,[recipeId]).lines[0]?.amount??null:null;
+ const [creatingIngredient,setCreatingIngredient]=useState(false),[createIngredientError,setCreateIngredientError]=useState('');
+ const createIngredientRequest=useRef<{name:string;id:string}|null>(null);
+ async function addCatalogIngredient(){
+  const name=search.trim();
+  if(!name||!onCreateIngredient||creatingIngredient)return;
+  if(createIngredientRequest.current?.name!==name)createIngredientRequest.current={name,id:crypto.randomUUID()};
+  setCreatingIngredient(true);setCreateIngredientError('');
+  try{
+   const item=await onCreateIngredient(name,createIngredientRequest.current.id);
+   choosePick(item.name,recipeUnit(item.unit),item.product_id,undefined,item.ingredient_id);
+  }catch(e){setCreateIngredientError(e instanceof Error?e.message:'新增未確認，請重試。');}
+  finally{setCreatingIngredient(false);}
+ }
  const ingredientPicker=<div className="recipe-picker" onKeyDown={e=>{if(e.key==='Escape')setPicking(false);}}>
      <label className="recipe-search"><Search size={19}/><input ref={searchInput} aria-label="搜尋食材或備料" placeholder="搜尋食材或備料，直接加入" value={search} onFocus={()=>setPicking(true)} onChange={e=>{setSearch(e.target.value);setPicking(true);}}/>{picking&&<button className="recipe-icon-button" aria-label="收起食材搜尋" onClick={()=>setPicking(false)}><X size={18}/></button>}</label>
      {picking&&<div className="recipe-picker-results"><div className="recipe-picker-tabs">{([['all','全部'],['products','食材'],['prep','配件']] as const).map(([value,label])=><button key={value} aria-pressed={kind===value} onClick={()=>setKind(value)}>{label}</button>)}</div>
       <div className="recipe-match-list">
-       {kind!=='prep'&&products.slice(0,15).map(p=>{const price=p.price,purchase=price?.purchase?recipePurchaseDisplay(price.purchase):null,amount=price?recipePurchaseUnitAmount({...price,purchase}):null;const alias=p.recipeAliases?.find(value=>recipeIngredientNameKey(value)===term)||p.recipeAliases?.[0];return <button key={p.key} aria-label={`加入${alias||p.name}`} onClick={()=>choosePick(alias||p.name,recipeUnit(p.unit),p.product_id,undefined,p.ingredient_id)}><span><strong><span className="recipe-picker-code">{p.ingredient_code||'—'}</span>{alias||p.name}</strong><small>{[price?.supplier_name||price?.source_ref?.supplier_name,alias?p.name:undefined].filter(Boolean).join(' · ')}{(alias||price?.supplier_name||price?.source_ref?.supplier_name)&&' · '}{p.specification||p.unit}{price&&amount!==null?` · ${recipeMoney(amount)}／${purchase?.unit||price.unit}${purchase?.content_quantity?`・每 ${purchase.unit} ${purchase.content_quantity} ${purchase.content_unit}`:''}`:' · 價格待補／確認'}</small></span>{picked?.name===(alias||p.name)&&(p.ingredient_id?picked.ingredient_id===p.ingredient_id:true)?<Check size={19}/>:<Plus size={19}/>}</button>;})}
+       {kind!=='prep'&&products.slice(0,15).map(item=><button key={item.key} type="button" aria-label={`加入${item.name}`} onClick={()=>choosePick(item.name,recipeUnit(item.unit),item.product_id,undefined,item.ingredient_id)}><span><strong>{item.name}</strong><small>品號 {item.ingredient_code} · {item.price?`${recipeMoney(item.price.cost_price??item.price.price)}／${item.price.unit}`:'待進價'}</small></span><Plus size={19}/></button>)}
        {kind!=='products'&&preps.slice(0,15).map(r=><button key={r.id} onClick={()=>choosePick(r.document.name,r.document.unit,undefined,r.id)}><span><strong><span className="recipe-picker-code">{r.recipe_code||'—'}</span>{r.document.name}<em>配件</em></strong><small>製成 {r.document.yield||'待填'} {r.document.unit}</small></span><Plus size={19}/></button>)}
       </div>
-      {term&&<button className="recipe-add-new" onClick={()=>choosePick(search.trim(),'g')}><Plus size={17}/>新增食材名稱「{search.trim()}」<small>價格可由行政補齊</small></button>}
+      {term&&kind!=='prep'&&workspace.can_price&&onCreateIngredient&&!products.some(item=>[item.name,...(item.aliases||[])].some(name=>recipeIngredientNameKey(name)===term))&&<button type="button" className="recipe-add-new" disabled={creatingIngredient} onClick={()=>void addCatalogIngredient()}><Plus size={17}/>{creatingIngredient?'建立中…':`新增「${search.trim()}」`}</button>}
+      {createIngredientError&&<p role="alert">{createIngredientError}</p>}
       {onCreatePrep&&kind!=='products'&&<button className="recipe-add-new" onClick={()=>void afterPrices(()=>{setPicking(false);onCreatePrep(search.trim());})}><Plus size={17}/>建立新配件{term?`「${search.trim()}」`:''}</button>}
       {!term&&<small className="recipe-picker-hint">輸入名稱可搜尋更多食材；選取後直接填用量。</small>}
      </div>}
@@ -232,7 +245,6 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
      <label className="recipe-source-field">原始食譜表連結 <small>選填</small><input aria-label="原始食譜表連結" type="url" inputMode="url" placeholder="貼上 Google 試算表或其他原始表格網址" maxLength={2048} value={doc.source_url||''} onChange={e=>onChange({source_url:e.target.value})}/>{doc.source_url?.trim()&&!sourceUrl?<small role="status">請貼上完整的 http:// 或 https:// 網址；可先儲存，稍後補齊。</small>:null}</label>
      {!embedded&&<details className="recipe-advanced-settings"><summary>其他設定</summary><div className="recipe-type-switch" aria-label="配方類型"><button aria-pressed={doc.kind==='dish'} onClick={()=>selectKind('dish')}>主食譜</button><button aria-pressed={doc.kind==='prep'} onClick={()=>selectKind('prep')}>配件</button></div>{doc.source_name&&<p className="recipe-source">匯入：{doc.source_name} · 請核對名稱、用量與製成量</p>}</details>}
  </>;
- const ingredientDatalist=useMemo(()=><datalist id={`recipe-products-${recipeId}`}>{ingredients.flatMap(p=>[...new Set([p.name,...(p.recipeAliases||[])])].map(name=><option key={`${p.key}:${name}`} value={name}>{name===p.name?p.specification||p.unit:p.name}</option>))}</datalist>,[ingredients,recipeId]);
  return <div className={`recipe-editor recipe-flow-editor recipe-direct-editor${compact?' recipe-compact-editor':''}${embedded?' recipe-embedded-editor':''}${worksheet?' recipe-dish-editor':''}${inlineComponent?' recipe-tab-editor':''}`} ref={root}>
   {!inlineComponent&&<header className="recipe-editor-header">{!embedded&&<button className="recipe-back" disabled={locked} onClick={()=>void afterPrices(onBack)}><ArrowLeft size={18}/>{backLabel}</button>}<span className="recipe-save-state" role="status">{priceStorageError?'價格草稿尚未暫存':priceBusy?'儲存中…':status.includes('尚未暫存')?status:Object.keys(priceDrafts).length?'草稿已保留':status||'草稿已保留'}</span>
    <details className="recipe-editor-tools"><summary aria-label="更多食譜操作">⋯</summary><div>{notesView.imported&&<button type="button" className="text-button" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');setOriginalOpen(true);}}>查看匯入原文</button>}{!embedded&&<button className="text-button" onClick={()=>void afterPrices(onCopy)} disabled={locked||readOnly}><Copy size={16}/>複製食譜</button>}{onFillPrices&&<button type="button" className="text-button" disabled={locked||readOnly} onClick={()=>void afterPrices(onFillPrices)}>{fillingPrices?'帶入中…':'補齊空白價格'}</button>}{onAttachComponents&&<button type="button" className="text-button" disabled={locked||readOnly} onClick={()=>void afterPrices(onAttachComponents)}>整理配件歸屬</button>}{tools}</div></details>
@@ -278,13 +290,11 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
   </main>{!inlineComponent&&<aside className="recipe-cost-column" aria-label="配方照片">
    <details className="recipe-panel recipe-notes"><summary><span>配方照片 <small>選填</small></span><ChevronDown size={18}/></summary><label>配方照片<input type="file" accept="image/*" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>1000000){setPhotoError('請選擇 1MB 以下的照片。');return;}const reader=new FileReader();reader.onload=()=>{onChange({photo:String(reader.result)});setPhotoError('');};reader.readAsDataURL(file);}}/></label>{photoError&&<p role="alert">{photoError}</p>}{doc.photo&&<><img className="recipe-photo" src={doc.photo} alt="配方照片"/><button className="text-button" onClick={()=>onChange({photo:undefined})}>移除照片</button></>}</details>
   </aside>}</div>
-  {ingredientDatalist}
   <datalist id={`recipe-units-${recipeId}`}>{units.map(unit=><option key={unit} value={unit}/>)}</datalist>
   {priceStorageError&&<p className="recipe-inline-error" role="alert">{priceStorageError}<button type="button" className="text-button" onClick={()=>{try{downloadDraftRecovery({recipeId,document:doc,priceDrafts:priceDraftRef.current});}catch{setPriceStorageError('救援檔下載失敗，請保持此頁並重試。');}}}>下載目前食譜與價格救援檔</button></p>}
   {priceErrors._save&&<p className="recipe-inline-error" role="alert">{priceErrors._save}</p>}
   </fieldset>{fieldFlow}{!inlineComponent&&<><footer className="recipe-footer"><div><small role="status" aria-live="polite">{priceStorageError?'價格草稿尚未暫存':status.includes('尚未暫存')||status.startsWith('尚未同步')?status:priceBusy?'儲存中…':Object.keys(priceDrafts).length?'草稿已保留':status}</small></div><button className="recipe-secondary" onClick={()=>void afterPrices(onBack)}>{embedded?'返回主食譜':backLabel}</button><button className="shell-primary" disabled={locked||readOnly} onClick={()=>void afterPrices(onSave)}><Check size={18}/>{fillingPrices?'帶入中…':locked?'儲存中…':embedded?'儲存並帶回主表':'儲存全部'}</button></footer></>}
   {worksheet&&picking&&<RecipeModal title={kind==='prep'?'加入配件':'加入食材'} onClose={()=>setPicking(false)}>{ingredientPicker}{picked&&<section className="recipe-picker-selection"><h3>{picked.name}</h3><div className="recipe-picker-usage"><label>本食譜使用量<input aria-label="新增使用量" type="number" min="0" inputMode="decimal" value={pickedQuantity} onChange={e=>setPickedQuantity(e.target.value)}/></label><label>單位<select aria-label="新增使用單位" value={picked.unit} onChange={e=>setPicked({...picked,unit:e.target.value})}>{[...new Set([picked.unit,...units])].map(u=><option key={u}>{u}</option>)}</select></label><div><small>本項成本</small><strong>{recipeMoney(pickedCost)}</strong></div></div>{picked.recipe_id&&(()=>{const child=workspace.recipes.find(r=>r.id===picked.recipe_id);return child&&<details><summary>預覽配件配方</summary>{child.document.lines.map(l=><p key={l.id}>{l.name}　{l.quantity} {l.unit}</p>)}</details>;})()}<footer className="recipe-modal-footer"><button className="recipe-secondary" onClick={()=>setPicking(false)}>取消</button><button className="shell-primary" disabled={locked||readOnly} onClick={()=>add(picked.name,picked.unit,picked.product_id,picked.recipe_id,picked.ingredient_id,pickedQuantity)}>{picked.recipe_id?'加入配件':doc.kind==='prep'?'加入配方':'加入主配方'}</button></footer></section>}</RecipeModal>}
-  {storeId&&workspace.can_price&&!readOnly&&lookupLine&&doc.lines.some(line=>line.id===lookupLine&&!line.recipe_id)&&<RecipePriceLookup key={lookupLine} storeId={storeId} line={doc.lines.find(line=>line.id===lookupLine)!} workspace={lockedPrices} sourceText={doc.notes} onApply={draft=>!locked&&!readOnly&&workspace.can_price&&editPrice(doc.lines.find(line=>line.id===lookupLine)!,draft)} onClose={()=>setLookupLine(null)}/>}
   {originalOpen&&<RecipeModal title="匯入原文" onClose={()=>setOriginalOpen(false)}><pre className="recipe-original-text">{notesView.original}</pre></RecipeModal>}
   {editingLine&&doc.lines.some(l=>l.id===editingLine)&&<RecipeModal title="編輯品項" busy={false} onClose={()=>void afterPrices(()=>setEditingLine(null))}>
    {(()=>{const line=doc.lines.find(l=>l.id===editingLine)!;const options=recipePrepOptions(line,workspace,[recipeId,...excludedRecipeIds]);const current=workspace.recipes.find(r=>r.id===line.recipe_id);return (options.length>0||current)&&<section className="recipe-prep-source">

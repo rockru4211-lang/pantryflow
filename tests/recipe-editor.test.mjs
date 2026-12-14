@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import ts from 'typescript';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import * as quick from '../lib/catalog-quick-pick.ts';
 import * as costing from '../lib/recipe-cost.ts';
 import * as attachment from '../lib/recipe-attachment.ts';
 import * as loss from '../lib/recipe-loss.ts';
@@ -15,11 +16,11 @@ const icons=Object.fromEntries(['ArrowLeft','BookOpen','Check','ChevronDown','Ch
 function harness(storage=new Map(),initialProps={}){
  const hooks=[];let cursor=0,tree;
  const react={...React,useMemo(fn,deps){const index=cursor++,old=hooks[index];if(!old||deps.some((value,i)=>!Object.is(value,old.deps[i])))hooks[index]={value:fn(),deps};return hooks[index].value;},useState(initial){const index=cursor++;hooks[index]??={value:typeof initial==='function'?initial():initial};return[hooks[index].value,value=>{hooks[index].value=typeof value==='function'?value(hooks[index].value):value;}];},useRef(value){const index=cursor++;hooks[index]??={value:{current:value}};return hooks[index].value;},useEffect(){cursor++;},useCallback(fn){cursor++;return fn;}};
- const props={document:{...costing.emptyRecipe(),name:'炒洋蔥',kind:'prep',yield:'675',unit:'g',portion_quantity:'30',lines:[{id:'a',name:'洋蔥',product_id:'p',quantity:'1000',unit:'g'}]},recipeId:'r',workspace:{recipes:[],products:[{id:'p',name:'洋蔥',unit:'kg'},{id:'q',name:'海鹽',unit:'g'}],prices:[{key:'p:p',unit:'g',price:.07,source:'已核對進貨',effective_date:'2026-09-29'}],can_price:false},status:'已儲存',saving:false,onChange:patch=>{props.document={...props.document,...patch};},onBack(){},onCopy(){},onSave(){},onPrice:async()=>true};
+ const props={document:{...costing.emptyRecipe(),name:'炒洋蔥',kind:'prep',yield:'675',unit:'g',portion_quantity:'30',lines:[{id:'a',name:'洋蔥',product_id:'p',quantity:'1000',unit:'g'}]},recipeId:'r',workspace:{recipes:[],products:[{id:'p',ingredient_code:'F000001',name:'洋蔥',unit:'kg'},{id:'q',ingredient_code:'F000002',name:'海鹽',unit:'g'}],prices:[{key:'p:p',unit:'g',price:.07,source:'已核對進貨',effective_date:'2026-09-29'}],can_price:false},status:'已儲存',saving:false,onChange:patch=>{props.document={...props.document,...patch};},onBack(){},onCopy(){},onSave(){},onPrice:async()=>true};
  Object.assign(props,initialProps);
  const rescues=[];
  const pricingScope={exports:{},require:()=>costing};runInNewContext(compile(readFileSync(new URL('../lib/recipe-price-draft.ts',import.meta.url),'utf8')),pricingScope);
- const modules={'@/lib/draft-download':{downloadDraftRecovery:value=>rescues.push(value)},'@/lib/recipe-display':display,'react':react,'lucide-react':icons,'@/lib/recipe-cost':costing,'@/lib/recipe-loss':loss,'./recipe-loss-control':{default:()=>null},'@/lib/recipe-attachment':attachment,'@/lib/recipe-price-draft':pricingScope.exports,'./recipe-inline-price':{recipeInputUnits:['g','公斤','台斤','ml','L','顆','片','份','包','桶','瓶','盒','卷'],default:props=>React.createElement('input',{'aria-label':props.line.name+'成本單價'})},'./recipe-modal':{default:props=>React.createElement('dialog',{'aria-label':props.title,open:true},props.children)},'./recipe-price-lookup':{default:()=>null},'./recipe-price-editor':{default:()=>null,recipeUnitMoney:value=>`NT$ ${value.toFixed(4)}`}};
+ const modules={'@/lib/catalog-quick-pick':quick,'./recipe-ingredient-quick-pick':{default:props=>React.createElement('input',{'aria-label':props.label,value:props.name,readOnly:true})},'@/lib/draft-download':{downloadDraftRecovery:value=>rescues.push(value)},'@/lib/recipe-display':display,'react':react,'lucide-react':icons,'@/lib/recipe-cost':costing,'@/lib/recipe-loss':loss,'./recipe-loss-control':{default:()=>null},'@/lib/recipe-attachment':attachment,'@/lib/recipe-price-draft':pricingScope.exports,'./recipe-inline-price':{recipeInputUnits:['g','公斤','台斤','ml','L','顆','片','份','包','桶','瓶','盒','卷'],default:props=>React.createElement('input',{'aria-label':props.line.name+'成本單價'})},'./recipe-modal':{default:props=>React.createElement('dialog',{'aria-label':props.title,open:true},props.children)},'./recipe-price-lookup':{default:()=>null},'./recipe-price-editor':{default:()=>null,recipeUnitMoney:value=>`NT$ ${value.toFixed(4)}`}};
  const load=path=>{const scope={React,exports:{},localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},crypto:{randomUUID},require:name=>modules[name],requestAnimationFrame:()=>{}};runInNewContext(compile(readFileSync(new URL(path,import.meta.url),'utf8')),scope);return scope.exports;};
  modules['./recipe-editor-core']=load('../app/pilot/recipe-editor-core.tsx');const editor=load('../app/pilot/recipe-editor.tsx');
  const render=()=>{cursor=0;const wrapper=editor.default(props);tree=wrapper.type(wrapper.props);return tree;};
@@ -27,7 +28,7 @@ function harness(storage=new Map(),initialProps={}){
  function text(n){if(Array.isArray(n))return n.map(text).join('');if(n===null||n===undefined||typeof n==='boolean')return'';return React.isValidElement(n)?text(n.props.children):String(n);}
  function button(name){const found=nodes(n=>n.type==='button'&&(n.props['aria-label']===name||text(n)===name));assert.equal(found.length,1,`One ${name} button`);return found[0];}
  function input(name){const found=nodes(n=>n.type==='input'&&n.props['aria-label']===name);assert.equal(found.length,1);return found[0];}
- render();return{rescues,props,render,nodes,input,button,click(name){button(name).props.onClick();render();},fill(name,value){input(name).props.onChange({target:{value}});render();},html(){return renderToStaticMarkup(tree);}};
+ render();return{rescues,props,render,nodes,input,button,picker:label=>nodes(n=>n.props.label===label&&n.props.choose)[0].props,click(name){button(name).props.onClick();render();},fill(name,value){const picker=nodes(n=>n.props.label===name&&n.props.choose)[0]?.props;if(picker){const options=picker.options.filter(item=>[item.name,...(item.aliases||[])].includes(value));if(options.length===1)picker.choose(options[0]);}else input(name).props.onChange({target:{value}});render();},html(){return renderToStaticMarkup(tree);}};
 }
 test('recipe editor presents name, editable quantities and live costing together',()=>{const h=harness();assert.match(h.html(),/炒洋蔥/);assert.doesNotMatch(h.html(),/<dialog/);assert.match(h.html(),/洋蔥用量/);assert.match(h.html(),/NT\$ 70.00/);assert.doesNotMatch(h.html(),/建立配方步驟|查看成本/);h.fill('洋蔥用量','2000');assert.match(h.html(),/NT\$ 140.00/);assert.equal(h.props.document.lines[0].quantity,'2000');h.fill('每次取用量','60');assert.ok(Math.abs(costing.recipePortionCost(h.props.document,costing.recipeCost(h.props.document,h.props.workspace))-140*60/675)<1e-9);});
 test('switching recipe type never overwrites a filled yield or units',()=>{const h=harness();h.click('食譜設定');h.click('配件');assert.equal(h.props.document.yield,'675');h.click('主食譜');assert.equal(h.props.document.yield,'675');assert.equal(h.props.document.unit,'g');});
@@ -36,8 +37,8 @@ test('search addition keeps verified product identity and avoids duplicate rows'
 test('only authorized price editors receive price controls',()=>{const h=harness();assert.doesNotMatch(h.html(),/洋蔥成本單價/);h.props.workspace.can_price=true;h.render();assert.match(h.html(),/洋蔥成本單價/);});
 test('portion conversions require known costs, compatible units and valid finished yields',()=>{const d={...costing.emptyRecipe(),kind:'prep',yield:'1',unit:'公斤',portion_quantity:'30',portion_unit:'g'},cost={total:100};assert.equal(costing.recipePortionCost(d,cost),3);assert.equal(costing.recipePortionCost({...d,portion_unit:'ml'},cost),null);assert.equal(costing.recipePortionCost({...d,yield:''},cost),null);assert.equal(costing.recipePortionCost({...d,portion_quantity:'0'},cost),null);assert.equal(costing.recipePortionCost(d,{total:null}),null);});
 test('purchase price remains visible before usage without a normalized-rate column',()=>{const h=harness();h.props.embedded=true;h.render();h.fill('洋蔥用量','');assert.doesNotMatch(h.html(),/洋蔥換算單價/);assert.match(h.html(),/0\.07 元／g/);assert.match(h.html(),/—/);h.fill('洋蔥用量','40');assert.match(h.html(),/NT\$ 2.80/);assert.equal(h.props.document.lines[0].unit,'g');});
-test('direct ingredient selection brings its price while preserving recipe usage',()=>{const h=harness();h.props.embedded=true;h.render();h.props.workspace.prices.push({key:'p:q',unit:'g',price:.065,source:'已核對進貨',effective_date:'2026-09-30'});h.fill('第1項食材名稱','海鹽');assert.equal(h.props.document.lines[0].product_id,'q');assert.equal(h.props.document.lines[0].quantity,'1000');assert.equal(h.props.document.lines[0].unit,'g');assert.match(h.html(),/0\.065 元／g/);assert.match(h.html(),/NT\$ 65.00/);h.fill('第1項食材名稱','未建檔食材');assert.equal(h.props.document.lines[0].product_id,undefined);assert.match(h.html(),/—/);assert.doesNotMatch(h.html(),/NT\$ 65.00/);});
-test('duplicate catalog names are never silently mapped to an arbitrary product',()=>{const h=harness();h.props.embedded=true;h.render();h.props.workspace.products.push({id:'q2',name:'海鹽',unit:'g'});h.fill('第1項食材名稱','海鹽');assert.equal(h.props.document.lines[0].product_id,undefined);assert.equal(h.props.document.lines[0].quantity,'1000');});
+test('direct ingredient selection brings its price while preserving recipe usage',()=>{const h=harness();h.props.embedded=true;h.render();h.props.workspace.prices.push({key:'p:q',unit:'g',price:.065,source:'已核對進貨',effective_date:'2026-09-30'});h.fill('第1項食材名稱','海鹽');assert.equal(h.props.document.lines[0].product_id,'q');assert.equal(h.props.document.lines[0].quantity,'1000');assert.equal(h.props.document.lines[0].unit,'g');assert.match(h.html(),/0\.065 元／g/);assert.match(h.html(),/NT\$ 65.00/);h.fill('第1項食材名稱','未建檔食材');assert.equal(h.props.document.lines[0].product_id,'q');});
+test('duplicate catalog names are never silently mapped to an arbitrary product',()=>{const h=harness();h.props.embedded=true;h.render();h.props.workspace.products=[...h.props.workspace.products,{id:'q2',ingredient_code:'F000004',name:'海鹽',unit:'g'}];h.render();h.fill('第1項食材名稱','海鹽');assert.equal(h.props.document.lines[0].product_id,'p');assert.equal(h.props.document.lines[0].quantity,'1000');});
 test('component usage remains in the main formula and its tab renders below without a dialog',()=>{
  const h=harness();const child={id:'child',document:{...costing.emptyRecipe(),name:'黑胡椒醬',kind:'prep',yield:'100',unit:'g',lines:[{id:'raw',name:'洋蔥',product_id:'p',quantity:'1000',unit:'g'}]}};
  h.props.document={...costing.emptyRecipe(),name:'主菜',lines:[{id:'use',name:'黑胡椒醬',recipe_id:'child',quantity:'10',unit:'g'}]};h.props.workspace.recipes=[child];
@@ -201,18 +202,18 @@ test('corrupt stored prices remain intact and rescue download contains current u
  h.click('下載目前食譜與價格救援檔');assert.equal(h.rescues[0].priceDrafts.a.amount,'80');assert.equal(h.rescues[0].document.lines[0].quantity,'1000');
 });
 
-test('recipe alias search and direct typing preserve the kitchen name and use the linked ingredient price',()=>{
+test('recipe alias search selects the coded purchase name and price',()=>{
  const h=harness();
  h.props.workspace.ingredients=[{id:'oregano',ingredient_code:'F000128',name:'俄力岡葉',unit:'g',aliases:[],recipe_aliases:['乾奧勒岡葉'],cost_price:1.8,review_status:'confirmed'}];
  h.props.workspace.prices.push({key:'i:oregano',unit:'g',price:1.8,source:'食材價格表'});
  h.render();h.click('加入食材');h.fill('搜尋食材或備料','乾奧勒岡葉');
- assert.match(h.html(),/<strong>[\s\S]*乾奧勒岡葉<\/strong><small>俄力岡葉/);
- h.click('加入乾奧勒岡葉');h.click('加入配方');
- assert.equal(h.props.document.lines[1].name,'乾奧勒岡葉');
+ assert.match(h.html(),/<strong>俄力岡葉<\/strong><small>品號 F000128/);
+ h.click('加入俄力岡葉');h.click('加入配方');
+ assert.equal(h.props.document.lines[1].name,'俄力岡葉');
  assert.equal(h.props.document.lines[1].ingredient_id,'oregano');
  h.props.embedded=true;h.render();
  h.fill('第1項食材名稱','乾奧勒岡葉');
- assert.equal(h.props.document.lines[0].name,'乾奧勒岡葉');
+ assert.equal(h.props.document.lines[0].name,'俄力岡葉');
  assert.equal(h.props.document.lines[0].ingredient_id,'oregano');
  assert.equal(costing.recipeCost(h.props.document,h.props.workspace).lines[0].amount,1800);
 });
@@ -232,16 +233,16 @@ test('total stays full-recipe for multiple yields and component tabs use locked 
  h.click('醬汁');assert.equal(JSON.stringify(h.props.workspace.recipes),before);
 });
 
-test('linked kitchen alias is display-only and verified purchasing context is secondary',()=>{
+test('linked ingredient displays its purchase name and supplier context',()=>{
  const h=harness();
  h.props.document.lines=[{id:'herb',name:'俄力岡葉',ingredient_id:'oregano',quantity:'10',unit:'g'}];
- h.props.workspace.ingredients=[{id:'oregano',name:'俄力岡葉',unit:'g',aliases:[],recipe_aliases:['乾奧勒岡葉'],supplier_name:'香料商',cost_price:1.8,review_status:'confirmed'}];
+ h.props.workspace.ingredients=[{id:'oregano',ingredient_code:'F000003',name:'俄力岡葉',unit:'g',aliases:[],recipe_aliases:['乾奧勒岡葉'],supplier_name:'香料商',cost_price:1.8,review_status:'confirmed'}];
  h.props.workspace.prices=[{key:'i:oregano',name:'俄力岡葉',unit:'g',price:1.8,source:'食材價格表',supplier_name:'香料商',source_ref:{specification:'100g／瓶'}}];
  h.render();const before=JSON.stringify(h.props.document);
- assert.equal(h.input('第1項食材名稱').props.value,'乾奧勒岡葉');
+ assert.equal(h.picker('第1項食材名稱').name,'俄力岡葉');
  assert.match(h.html(),/recipe-supplier-context">香料商 · 俄力岡葉 · 100g／瓶/);
  assert.equal(JSON.stringify(h.props.document),before);
- h.click('加入食材');assert.ok(h.button('加入乾奧勒岡葉'));
+ h.click('加入食材');assert.ok(h.button('加入俄力岡葉'));
 });
 
 
@@ -273,18 +274,11 @@ test('inline component clearly shows its identity, batch and parent usage withou
  h.props.workspace.recipes=[{id:'parent',document:{...costing.emptyRecipe(),lines:[{id:'use',name:'炒洋蔥',recipe_id:'r',quantity:'25',unit:'g'}]},cost:{lines:[{id:'use',amount:5}],total:5,subtotal:5,missing:0}}];h.render();
  assert.match(h.html(),/recipe-component-heading/);assert.match(h.html(),/本菜用量/);assert.match(h.html(),/25 g/);assert.match(h.html(),/NT\$ 5.00/);h.click('編輯配件資料');assert.match(h.html(),/配方名稱/);
 });
-test('lookup selection is staged only in its row and retains storage failure protection',()=>{
- const storage=new Map(),h=harness(storage);h.props.workspace.can_price=true;h.props.storeId='store';h.props.draftKey='lookup-draft';h.render();
- const row=h.nodes(n=>n.props.line?.id==='a'&&n.props.onLookup)[0];assert.ok(row);row.props.onLookup();h.render();
- const lookup=h.nodes(n=>n.props.storeId==='store'&&n.props.onApply)[0];assert.ok(lookup);
- assert.equal(lookup.props.onApply({...priceDraft,amount:'80'}),true);h.render();
- assert.equal(JSON.parse(storage.get('lookup-draft')).a.amount,'80');assert.equal(h.props.document.lines[0].quantity,'1000');assert.match(h.html(),/NT\$ 80.00/);
- storage.set('lookup-draft','{"external":true}');assert.equal(lookup.props.onApply({...priceDraft,amount:'90'}),false);
-});
-
-test('typing quantities reuses the ingredient datalist and lookup interactions retain current catalog identity',()=>{
- const h=harness();const first=h.nodes(n=>n.type==='datalist'&&String(n.props.id).startsWith('recipe-products'))[0];h.fill('洋蔥用量','1200');
- assert.equal(h.nodes(n=>n.type==='datalist'&&String(n.props.id).startsWith('recipe-products'))[0],first);
- h.props.workspace.products=[...h.props.workspace.products,{id:'new',name:'新食材',unit:'g'}];h.render();
- assert.notEqual(h.nodes(n=>n.type==='datalist'&&String(n.props.id).startsWith('recipe-products'))[0],first);assert.match(h.html(),/新食材/);
+test('the inline picker reuses coded options and leaves the saved line unchanged until selection',()=>{
+ const h=harness();const first=h.picker('第1項食材名稱').options;
+ h.fill('洋蔥用量','1200');
+ assert.equal(h.picker('第1項食材名稱').options,first);
+ h.fill('第1項食材名稱','未建檔食材');
+ assert.equal(h.props.document.lines[0].product_id,'p');
+ assert.equal(h.props.document.lines[0].quantity,'1200');
 });

@@ -1,0 +1,10 @@
+.recipe-ingredient-quick-pick { position: relative; min-width: 0; }
+.recipe-ingredient-quick-pick > small { display: block; margin-top: 3px; }
+.recipe-ingredient-quick-options {
+  position: absolute; z-index: 12; top: 100%; left: 0; right: 0;
+  min-width: min(15rem, 70vw); max-height: 17rem; overflow: auto;
+  background: var(--beape-surface, white); border: 1px solid #d8cbc2;
+  border-radius: 10px; padding: 6px; box-shadow: 0 8px 20px #2c201d25;
+}
+.recipe-ingredient-quick-options > button { display: block; width: 100%; text-align: left; padding: 7px; }
+.recipe-ingredient-quick-options small { display: block; }

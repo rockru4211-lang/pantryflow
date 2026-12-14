@@ -7,12 +7,12 @@ export const recipeIngredientNameKey=(value:string)=>value.normalize('NFKC').tri
 export function recipeIngredientOptions(workspace:RecipeWorkspace):RecipeIngredientOption[]{
  if(workspace.ingredients?.length)return canonicalIngredientGroups(workspace.ingredients).map(({row,members})=>{const price=workspace.prices.find(p=>p.key===`i:${row.id}`&&p.unit===row.unit)||workspace.prices.find(p=>p.key===`n:${row.name.trim().toLowerCase()}`&&p.unit===row.unit);return {key:`i:${row.id}`,ingredient_id:row.id,ingredient_code:row.canonical_code||row.ingredient_code,name:row.name,unit:row.unit,recipeAliases:[...new Set(members.flatMap(m=>m.recipe_aliases||[]))],aliases:[...new Set(members.flatMap(m=>[...(m.id!==row.id?[m.name,m.ingredient_code||'']:[]),...(m.recipe_aliases||[]),...m.aliases.map(a=>a.name)].filter(Boolean)))],price,pending:row.cost_price===null||row.review_status==='pending'};}).sort((a,b)=>a.name.localeCompare(b.name,'zh-TW'));
  const options=new Map<string,RecipeIngredientOption>();
- for(const p of workspace.products)options.set(`p:${p.id}`,{key:`p:${p.id}`,name:p.name,unit:recipeUnit(p.unit),product_id:p.id,specification:p.specification,pending:true});
+ for(const p of workspace.products)options.set(`p:${p.id}`,{key:`p:${p.id}`,name:p.name,unit:recipeUnit(p.unit),product_id:p.id,ingredient_code:p.ingredient_code,specification:p.specification,pending:true});
  const add=(p:RecipePrice,confirmed:boolean)=>{
   const old=options.get(p.key),name=p.name||old?.name;if(!name)return;
   if(old?.price&&(!confirmed||old.unit==='g'||old.unit===recipeUnit(p.unit)))return;
   const productId=p.product_id||old?.product_id||(p.key.startsWith('p:')?p.key.slice(2):undefined);
-  options.set(p.key,{key:p.key,name,unit:recipeUnit(p.unit)||old?.unit||'待確認',product_id:productId,specification:p.source_ref?.specification||old?.specification,price:confirmed?p:undefined,pending:!confirmed});
+  options.set(p.key,{key:p.key,name,unit:recipeUnit(p.unit)||old?.unit||'待確認',product_id:productId,ingredient_code:old?.ingredient_code,specification:p.source_ref?.specification||old?.specification,price:confirmed?p:undefined,pending:!confirmed});
  };
  for(const p of workspace.prices)add(p,true);
  for(const p of workspace.price_references||workspace.price_candidates||[])if(!options.has(p.key))add(p,false);
