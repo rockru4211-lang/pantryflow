@@ -36,6 +36,6 @@
 .cp-notes{display:grid;grid-template-columns:1fr 3fr auto;gap:12px;align-items:end;margin-top:14px}
 .cp-notes label{display:grid;gap:6px;font-weight:600}
 .cp-notes :is(select,input,button){width:100%;height:42px;border-radius:7px;border:1px solid #daccc2;padding:0 12px;background:white;color:inherit;font-size:15px;font-weight:400}
-.cp-notes button{background:#735443;color:white;cursor:pointer;padding-inline:25px}
-.cp-notes button:disabled{opacity:.7;cursor:default}
+.ingredient-prices-workspace .cp-changes .cp-notes button{background:#735443;color:#fff;border-color:#735443;cursor:pointer;padding-inline:25px;font-weight:600;white-space:nowrap}
+.ingredient-prices-workspace .cp-changes .cp-notes button:disabled{background:#ede6df;color:#594337;border-color:#d5c6b9;opacity:1;cursor:default}
 @media(max-width:850px){.cp-review{max-width:76vw}.cp-pair,.cp-notes{grid-template-columns:1fr}}

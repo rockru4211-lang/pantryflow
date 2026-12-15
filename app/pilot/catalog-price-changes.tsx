@@ -41,12 +41,12 @@ export default function CatalogPriceChanges({items,storeId,onReview}:{items:Purc
    const {review,quiet}=reviewFor(r.opening,r.latest);
    const warn=r.alert&&!quiet;
    return <Fragment key={r.id}><tr className={open?'cp-main open':'cp-main'} onClick={()=>setExpanded(open?'':r.id)}>
-    <td><button type="button" aria-expanded={open}><span aria-hidden>{open?'▾':'▸'}</span> {r.name}<small>{r.code}{r.spec&&!r.name.includes(r.spec)?' · '+r.spec:''}</small></button></td>
+    <td><button type="button" aria-expanded={open} aria-label={r.name+(open?'，收合貨單差異':'，查看貨單差異')}><span aria-hidden>{open?'▾':'▸'}</span> {r.name}<small>{r.code}{r.spec&&!r.name.includes(r.spec)?' · '+r.spec:''}</small></button></td>
     <td>{r.supplier}</td>
     {[r.opening,r.latest].map((p,i)=><td key={i}>{money(p.price)} / {r.unit}<small>{p.date}</small></td>)}
     <td className={quiet?'cp-flat':tone(r.delta)}>{signed(r.delta)}</td>
     <td className={quiet?'cp-flat':tone(r.delta)}><span className={warn?'cp-alert':''}>{warn?'▲ ':''}{percent(r.percent)}</span></td>
-    <td>{review?.reason||(editable?'＋ 新增備註':'—')}</td>
+    <td>{review?.reason??''}</td>
     <td><span className={review?'cp-done':'cp-pending'}>{review?'已確認':'待確認'}</span></td>
    </tr>
    {open&&<tr><td colSpan={8}><div className="cp-history">
