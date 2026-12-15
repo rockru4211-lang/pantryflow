@@ -8,6 +8,7 @@ import RecipeRowMenu from './recipe-row-menu';
 import RecipeModal from './recipe-modal';
 
 export type PurchaseBaselineRow={
+ purchase_history?:import('@/lib/catalog-price-history').PurchasePoint[];
  cost_amount?:number|null;cost_unit?:string|null;unit_cost?:number|null;
  store_alias?:string;glass_ml?:number|null;gift_ml?:number|null;
  catalog_aliases?:{name:string;display?:string;code?:string;legacy?:string;supplier?:string}[];

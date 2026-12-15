@@ -7,6 +7,7 @@ import {supabase} from '@/lib/supabase-browser';
 import {catalogSupplyIndex,emptyPriceSheet,type PriceSheetData,type PriceSheetEdit,type PriceSupplierProfile} from '@/lib/ingredient-price-sheet';
 import {canData} from '@/lib/data-access';
 import CodeManagement from './code-management';
+import CatalogPriceChanges from './catalog-price-changes';
 import {SupplyRecords,PriceChanges} from './ingredient-hub-records';
 import './code-management.css';
 import IngredientPriceSheet from './ingredient-price-sheet';
@@ -188,17 +189,19 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  const selected=activeBaseline.find(r=>r.source_row===supplyRow);
  if(store.role==='STAFF')return <p role="alert">請使用主管或行政帳號查看食材價格。</p>;
  return <div className="recipe-workspace ingredient-prices-workspace"><div className={tab==='prices'?'price-hub-reading':undefined}>
- <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['codes','編碼管理'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);void reload().catch(()=>{});}}>{label}</button>)}</div>
- <header className="price-hub-heading"><h1>食材價格表 {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1> {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
+ <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['codes','編碼管理'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);if(sharedStore&&id!=='codes')void loadBaseline();void reload().catch(()=>{});}}>{label}</button>)}</div>
+ <header className="price-hub-heading"><h1>{tab==='changes'&&sharedStore?'價格漲跌':'食材價格表'} {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1> {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
   <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void loadBaseline();}}>歷史紀錄</button>
  </nav>}<button className="recipe-back" onClick={onBack}><ArrowLeft size={16}/>返回首頁</button></header>
  {error&&!syncing&&<div className="recipe-alert" role="alert">{error}{loaded&&'目前保留已顯示的資料與編輯內容。'}<button className="text-button" onClick={()=>void reload().catch(()=>{})}>重新同步</button></div>}
  {tab==='codes'&&<CodeManagement embedded store={store} onBack={onBack} onPrices={()=>setTab('prices')} onRecipes={()=>{}} onProducts={()=>{}}/>}
- {!loaded&&(!error||syncing)&&tab!=='prices'&&tab!=='codes'&&<p role="status">讀取紀錄中…</p>}
+ {!loaded&&(!error||syncing)&&!sharedStore&&tab!=='prices'&&tab!=='codes'&&<p role="status">讀取紀錄中…</p>}
  {selected&&supply&&<SupplyRecords key={selected.source_row} data={catalog} members={supply.rows.get(selected.source_row)||[]} code={selected.item_code!} label={selected.display_name||selected.item_name} supplier={selected.supplier_name} save={save} disabled={!!error||!selected.can_manage||!!selected.archived} onClose={()=>showSupply(undefined)}/>}
- {tab==='changes'&&loaded&&<PriceChanges data={catalog} codes={supply?.display}/>}
- {tab==='prices'&&sharedStore&&!hasBaseline&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
+ {tab==='changes'&&sharedStore&&hasBaseline&&<CatalogPriceChanges items={activeBaseline}/>}
+ {tab==='changes'&&sharedStore&&hasBaseline&&baselineError&&<p role="alert">最新進價讀取失敗，仍顯示上次資料。<button onClick={()=>void loadBaseline()}>重試</button></p>}
+ {tab==='changes'&&!sharedStore&&loaded&&<PriceChanges data={catalog} codes={supply?.display}/>}
+ {(tab==='prices'||tab==='changes')&&sharedStore&&!hasBaseline&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
 
  {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable onSupply={supply?showSupply:undefined} stopped={supply?.stopped} storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} save={saveBaseline} create={baseline.some(row=>row.can_manage)?createBaseline:undefined} saveUnits={async changes=>{
  const result=await operationDeadline(signal=>supabase.rpc('save_catalog_units' as never,{p_store_id:store.id,p_changes:changes} as never).abortSignal(signal));

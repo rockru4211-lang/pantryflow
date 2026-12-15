@@ -1,0 +1,46 @@
+import {measureUnit} from './measure-unit.ts';
+
+export type PurchasePoint={date:string;price:number;store:string;supplier:string;live:boolean};
+type Item={item_code?:string|null;item_name:string;display_name?:string|null;purchase_unit:string;specification:string;supplier_name:string;archived?:boolean;purchase_history?:PurchasePoint[]};
+export type Period='month'|'3'|'6'|'custom';
+export function priceRange(today:string,period:Exclude<Period,'custom'>){
+ const [year,month,day]=today.split('-').map(Number);
+ if(period==='month')return today.slice(0,8)+'01';
+ const m=month-1-Number(period);
+ return new Date(Date.UTC(year,m,Math.min(day,new Date(Date.UTC(year,m+1,0)).getUTCDate()))).toISOString().slice(0,10);
+}
+const key=(v:string)=>v.normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
+function compare(price:number,start:number){
+ const delta=Math.round((price-start)*10000)/10000;
+ return {delta,percent:delta/start*100,alert:Math.round(delta*10000)*10>Math.round(start*10000)};
+}
+export function catalogChanges(items:Item[],from:string,to:string,store:string,search:string,direction:string,sort:string){
+ if(!from||!to||from>to)return [];
+ return items.flatMap(item=>{
+  if(item.archived||!item.item_code?.match(/^CP-\d+$/))return [];
+  const groups=new Map<string,PurchasePoint[]>();
+  for(const p of item.purchase_history||[]){
+   if(!p.date||p.date>to||!(p.price>0)||!Number.isFinite(p.price)||store&&p.store!==store)continue;
+   const vendor=key(p.supplier);
+   const group=groups.get(vendor)||[];
+   group.push(p);groups.set(vendor,group);
+  }
+  return [...groups.entries()].flatMap(([vendor,group])=>{
+   const supplier=key(item.supplier_name)===vendor?item.supplier_name:group[0].supplier;
+   if(!key([item.item_code,item.item_name,item.display_name,item.specification,supplier].join(' ')).includes(key(search)))return [];
+   // The last price before the range represents opening cost, not a purchase in the range.
+   group.sort((a,b)=>b.date.localeCompare(a.date));
+   const points=group.filter(p=>p.date>=from);
+   if(!points.length)return [];
+   const anchor=group.find(p=>p.date<from);
+   if(anchor)points.push(anchor);
+   const latest=points[0],opening=points[points.length-1];
+   if(!points.some(p=>p.price!==opening.price))return [];
+   const result=compare(latest.price,opening.price);
+   if(direction==='up'&&result.delta<=0||direction==='down'&&result.delta>=0||direction==='alert'&&!result.alert)return [];
+   const history=points.map((p,i)=>({...p,opening:p===anchor,change:points[i+1]?compare(p.price,points[i+1].price):null}));
+   return [{id:JSON.stringify([item.item_code,vendor,item.purchase_unit,item.specification]),name:item.display_name||item.item_name,code:item.item_code,
+    unit:measureUnit(item.purchase_unit),spec:item.specification,supplier,latest,opening,history,...result}];
+  });
+ }).sort((a,b)=>(sort==='date'?0:sort==='asc'?a.percent-b.percent:b.percent-a.percent)||b.latest.date.localeCompare(a.latest.date)||a.id.localeCompare(b.id));
+}
