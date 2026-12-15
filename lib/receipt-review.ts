@@ -14,7 +14,7 @@ type DocumentDiscount={kind:'AMOUNT'|'PERCENT';value:number;amount:number};
 export const receiptTaxPolicies={ADD5:'外加稅 5%',INCLUDED5:'商品已含稅',EXEMPT:'免稅',MONTHLY:'月底結算',MANUAL:'手動輸入'} as const;
 export type ReceiptTaxPolicy=keyof typeof receiptTaxPolicies;
 type ReceiptEntryMetadata={nature?:string;skipPrice?:boolean;taxPolicy?:ReceiptTaxPolicy;equipment?:ReceiptEquipmentDocument;discount?:DocumentDiscount};
-export type ReviewAccount=ReceiptAccount&{store_name?:string;receipt_entry_metadata?:ReceiptEntryMetadata;edited_at?:string|null;moved_to_store_id?:string;receipt_categories?:string[];review_completed?:boolean;finance_sent_at?:string|null;received_at?:string|null;entry_completed?:boolean;reviewed?:boolean;run_id:string|null;lines:ReviewLine[];edit_revision:number;adjustment:number;adjustment_note:string;source_changed:boolean;documents?:{id:string;name:string;path:string;mime_type:string;page_order:number}[]};
+export type ReviewAccount=ReceiptAccount&{supplier_category_default?:boolean;store_name?:string;receipt_entry_metadata?:ReceiptEntryMetadata;edited_at?:string|null;moved_to_store_id?:string;receipt_categories?:string[];review_completed?:boolean;finance_sent_at?:string|null;received_at?:string|null;entry_completed?:boolean;reviewed?:boolean;run_id:string|null;lines:ReviewLine[];edit_revision:number;adjustment:number;adjustment_note:string;source_changed:boolean;documents?:{id:string;name:string;path:string;mime_type:string;page_order:number}[]};
 export type ReviewDraft={entryMetadata?:ReceiptEntryMetadata;receiptCategories?:string[];supplier:string;date:string;number:string;tax:string;total:string;note:string;adjustment:string;adjustmentNote:string;lines:(Omit<ReviewLine,'quantity'|'unit_price'|'subtotal'|'custody_remaining'>&{priceInput?:Partial<Record<'unit_price'|'subtotal'|'discountValue',{raw:string;net:string}>>;releaseStart?:number;releaseSupplier?:string;releaseDate?:string;custody_remaining?:string;quantity:string;unit_price:string;subtotal:string;discountKind?:'PERCENT'|'AMOUNT';discountValue?:string;categorySource?:ReceiptCategorySource})[]};
 export function reviewDraft(row:ReviewAccount):ReviewDraft{return {entryMetadata:row.receipt_entry_metadata||{},receiptCategories:receiptCategories(row.receipt_categories),supplier:row.supplier_name,date:accountDate(row.receipt_date),number:row.document_number||'',tax:String(row.tax??''),total:String(row.total??''),note:row.note,adjustment:String(roundReceipt((row.adjustment??0)+(row.receipt_entry_metadata?.discount?.amount??0))),adjustmentNote:row.adjustment_note||'',lines:row.lines.map(l=>({...l,custody_remaining:l.custody_remaining==null?undefined:String(l.custody_remaining),quantity:String(l.quantity??''),unit_price:String(validSavedDiscount(l)?l.discount?.base_price??'':l.unit_price??''),subtotal:String(l.subtotal??''),...(validSavedDiscount(l)?{discountKind:l.discount!.kind,discountValue:String(l.discount!.value)}:{})}))};}
 const roundReceipt=(value:number)=>Math.round(value*10000)/10000;
@@ -112,11 +112,19 @@ export function applyReviewCategoryDefaults(draft:ReviewDraft,context:ReviewCate
  const savedKeys=new Set(context.original&&(context.original.edit_revision>0||context.original.status==='CHECKED'||context.original.received_at)?context.original.lines.map(line=>line.row_key):[]);
  let changed=false;
  const lines=draft.lines.map(line=>{
-  if(line.categorySource==='manual'||savedKeys.has(line.row_key)||receiptHandling(line)!=='NORMAL'||!line.categorySource&&hasReceiptItemCategory(line.category))return line;
+  if(line.categorySource==='manual'||receiptHandling(line)!=='NORMAL'||isFreightName(line.product_name))return line;
+  if(!line.categorySource&&hasReceiptItemCategory(line.category))return line;
+  if(savedKeys.has(line.row_key)){
+   // Preserve stored item overrides and document-specific choices. Re-evaluate inherited labels only.
+   if(line.categorySource==='receipt'||line.categorySource==='item')return line;
+   if(!line.categorySource&&context.original?.receipt_categories?.length&&!context.original.supplier_category_default)return line;
+   if(!context.supplierCategory||!line.product_name.trim())return line;
+  }
   const matched=context.catalog?matchReceiptIngredient(context.catalog,draft.supplier,{...line,ingredient_id:line.ingredient_id||undefined}):null;
   const itemCategory=knownReceiptItemCategory(matched?.category);
   if(!itemCategory&&hasReceiptItemCategory(line.category)&&(!line.categorySource||line.categorySource==='item'))return line;
-  const fallback=receiptItemCategoryDefault(itemCategory,draft.receiptCategories,context.supplierCategory);
+  const inherited=context.original?.supplier_category_default||savedKeys.has(line.row_key)&&!context.original?.receipt_categories?.length;
+  const fallback=receiptItemCategoryDefault(itemCategory,inherited&&context.supplierCategory?[]:draft.receiptCategories,context.supplierCategory);
   if(line.category===fallback.category&&line.categorySource===fallback.categorySource)return line;
   changed=true;const next={...line,category:fallback.category};
   if(fallback.categorySource)next.categorySource=fallback.categorySource;else delete next.categorySource;

@@ -112,3 +112,31 @@ test('document labels follow supplier identity and preserve historical labels on
  assert.deepEqual(supplierReceiptCategories(saved,suppliers,'另一家','耗材'),['耗材']);
  assert.deepEqual(supplierReceiptCategories({...saved,received_at:'2026-10-19'},suppliers,'另一家','耗材'),['酒水','舊分類']);
 });
+
+test('supplier updates reach inherited document labels, missing saved items and new lines without changing manual items',()=>{
+ const suppliers=[{id:'s',name:'正式',aliases:['舊名'],supplier_category:'酒水'}];
+ const original={...account,supplier_name:'舊名',supplier_category_default:true,receipt_categories:['食材'],status:'CHECKED',edit_revision:2,lines:[
+  {...blank,row_key:'a',product_name:'A',category:'食材',categorySource:'supplier',unit_price:12},
+  {...blank,row_key:'b',product_name:'B',category:'耗材'},
+  {...blank,row_key:'c',product_name:'C',category:'待分類'},
+  {...blank,row_key:'d',product_name:'運費',handling:'FREIGHT'},
+  {...blank,row_key:'e',product_name:'E',handling:'CUSTODY_RELEASE'},
+ ]};
+ const draft=reviewDraft(original);
+ draft.receiptCategories=supplierReceiptCategories(original,suppliers,'正式','酒水');
+ draft.lines.push({...draft.lines[2],row_key:'local-new'});
+ const changed=applyReviewCategoryDefaults(draft,{original,supplierCategory:'酒水'});
+ assert.deepEqual(changed.receiptCategories,['酒水']);
+ assert.deepEqual(changed.lines.map(l=>l.category),['酒水','耗材','酒水','待分類','待分類','酒水']);
+ assert.equal(changed.lines[0].unit_price,'12');
+ assert.equal(original.lines[0].category,'食材');
+ assert.deepEqual(supplierReceiptCategories({...original,supplier_category_default:false},suppliers,'正式','酒水'),['食材']);
+ assert.deepEqual(supplierReceiptCategories({...original,receipt_categories:[],received_at:'2026-12-01'},suppliers,'正式','酒水'),['酒水']);
+});
+
+test('an unambiguous catalog fallback remains available to appended items without a supplier default',()=>{
+ const original={...account,receipt_categories:['耗材'],supplier_category_default:true};
+ const draft=reviewDraft(original);
+ draft.lines.push({...draft.lines[0],row_key:'local-next'});
+ assert.equal(applyReviewCategoryDefaults(draft,{original}).lines[1].category,'耗材');
+});

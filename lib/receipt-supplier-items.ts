@@ -178,7 +178,8 @@ export function supplierReceiptCategories(original:ReviewAccount,suppliers:Recei
  const supplier=exactReceiptSupplier(suppliers,name);
  const sameSupplier=keywordKey(original.supplier_name)===keywordKey(name)
   ||!!supplier&&exactReceiptSupplier(suppliers,original.supplier_name)?.id===supplier.id;
- if(original.received_at||sameSupplier&&(saved.length||original.status==='CHECKED'))return saved;
+ if(sameSupplier&&saved.length&&(!original.supplier_category_default||!category))return saved;
+ if(original.received_at&&!sameSupplier)return saved;
  return category?[category]:[];
 }
 
