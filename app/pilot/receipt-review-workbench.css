@@ -71,7 +71,7 @@
 .receipt-manual-workbench .receipt-review-split>aside{background:var(--beape-selected);border:0;padding:12px}
 .receipt-manual-workbench .receipt-source-tools{flex-wrap:wrap}
 .receipt-source-expand{display:block;margin:8px auto}
-.receipt-manual-workbench .receipt-review-lines th{background:transparent;font-weight:500;font-size:13px;padding:12px 6px;color:var(--beape-muted)}
+.receipt-manual-workbench .receipt-review-lines th{background:var(--beape-canvas,#f8f5f1);font-weight:500;font-size:13px;padding:12px 6px;color:var(--beape-muted)}
 .receipt-manual-workbench .receipt-review-lines td{padding:14px 6px;border-color:var(--beape-border)}
 .receipt-manual-workbench:not(.extra-columns) .receipt-review-lines table{min-width:680px}
 .receipt-manual-workbench:not(.extra-columns) .receipt-review-lines th:first-child{width:38%}
