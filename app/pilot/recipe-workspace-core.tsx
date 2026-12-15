@@ -25,7 +25,7 @@ import {recipeComponentEditPath} from '@/lib/recipe-component-edit';
 import {recipeSeasons,recipeCategory,type RecipeLifecycle} from '@/lib/recipe-organization';
 import './recipes.css';
 
-const blankWorkspace:RecipeWorkspace={recipes:[],products:[],prices:[],can_price:false};
+const blankWorkspace:RecipeWorkspace={recipes:[],products:[],prices:[],purchaseCatalogCodes:{},can_price:false};
 type Props={initialRecipeId?:string;initialSearch?:string;store:AppStore;userId:string;onBack:()=>void;onPrices?:()=>void;toolsActions?:ReactNode;toolsMoreActions?:ReactNode;draftContent?:ReactNode;registerPrepareTools?:(handler:(()=>Promise<boolean>)|null)=>void;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void};
 type ParentRecipe={id:string;child:string;attachNew:boolean};
 
@@ -101,7 +101,7 @@ function RecipeWorkspaceSession({initialRecipeId,initialSearch,store,userId,tool
   const {data,error}=await supabase.rpc('create_purchase_catalog_item' as never,{
    p_store_id:store.id,p_request_id:requestId,p_item:{item_name:name,category:'食材'},
   } as never).abortSignal(AbortSignal.timeout(15000));
-  if(error)throw Error(error.message.includes('DUPLICATE_CATALOG_ITEM')?'已有相同品項，請搜尋原品號或查看歷史紀錄。':appError(error));
+  if(error)throw Error(error.message.includes('DUPLICATE_CATALOG_ITEM')?'已有相同的使用中品項，請選擇原 CP 品號。':appError(error));
   const code=(data as {item_name:string;item_code:string;source_row:number}[]|null)?.filter(row=>row.item_name===name).sort((a,b)=>b.source_row-a.source_row)[0]?.item_code;
   const refreshed=await loadWorkspace(book);
   const item=recipeIngredientOptions(refreshed).find(option=>option.ingredient_code===code);
