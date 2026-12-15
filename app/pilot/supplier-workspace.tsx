@@ -49,7 +49,8 @@ export default function SupplierWorkspace({mobileMode=false,store,userId,onBack,
  useEffect(()=>{void refresh();const run=()=>void refresh(true);window.addEventListener('focus',run);window.addEventListener('online',run);const timer=setInterval(run,60000);const active=flight;return()=>{active.current?.abort();clearInterval(timer);window.removeEventListener('focus',run);window.removeEventListener('online',run);};},[refresh]);
  useEffect(()=>{registerLeave?.(async()=>!saveLock.current&&(!editing.current||window.confirm('供應商資料尚未儲存，確定離開？')));const warn=(e:BeforeUnloadEvent)=>{if(editing.current){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>{registerLeave?.(null);window.removeEventListener('beforeunload',warn);};},[registerLeave]);
  const statusRows=profiles.filter(s=>(office||s.is_active)&&directoryState(s)===tab);
- const categoryTabs:SupplierCategory[]=office?[...SUPPLIER_CATEGORIES]:['',...SUPPLIER_CATEGORIES];
+ const categoryChoices=[...new Set([...SUPPLIER_CATEGORIES,...profiles.map(s=>supplierCategory(s.supplier_category)).filter(Boolean)])];
+ const categoryTabs:SupplierCategory[]=office?[...categoryChoices]:['',...categoryChoices];
  if(office&&(!category||statusRows.some(s=>!supplierCategory(s.supplier_category))))categoryTabs.push('');
  const inactiveTab=tab!=='使用中';
  const query=search.trim().toLocaleLowerCase();
@@ -131,7 +132,7 @@ export default function SupplierWorkspace({mobileMode=false,store,userId,onBack,
  const editFields=detailDraft&&<>
   <div className="workspace-edit-fields">
    <label>供應商名稱{input(detailDraft,'name',true)}</label>
-   <label>分類<select aria-label="供應商分類" disabled={saving} value={detailDraft.supplier_category} onChange={e=>change(detailDraft.clientKey,'supplier_category',e.target.value)}><option value="">未分類</option>{SUPPLIER_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
+   <label>分類<select aria-label="供應商分類" disabled={saving} value={detailDraft.supplier_category} onChange={e=>change(detailDraft.clientKey,'supplier_category',e.target.value)}><option value="">未分類</option>{categoryChoices.map(c=><option key={c}>{c}</option>)}</select></label>
    {contactFields.map(key=>editField(detailDraft,key))}
   </div>
   <details className="workspace-edit-more"><summary>訂貨與配送</summary><div className="workspace-edit-fields">{deliveryFields.map(([key])=>editField(detailDraft,key))}</div></details>
@@ -187,7 +188,7 @@ export default function SupplierWorkspace({mobileMode=false,store,userId,onBack,
     <thead><tr><th scope="col">供應商</th><th scope="col">分類</th><th scope="col">主要供應</th><th scope="col">聯絡方式</th><th scope="col">操作</th></tr></thead>
     <tbody>{drafts.map(d=><tr key={d.clientKey}>
      <td>{input(d,'name')}</td>
-     <td><select aria-label={`${d.name}的供應商分類`} value={d.supplier_category} disabled={saving} onChange={e=>change(d.clientKey,'supplier_category',e.target.value)}><option value="">未分類</option>{SUPPLIER_CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></td>
+     <td><select aria-label={`${d.name}的供應商分類`} value={d.supplier_category} disabled={saving} onChange={e=>change(d.clientKey,'supplier_category',e.target.value)}><option value="">未分類</option>{categoryChoices.map(c=><option key={c}>{c}</option>)}</select></td>
      <td>{input(d,'primary_supplies')}</td>
      <td><div className="sd-contact-edit">{input(d,'contact_name')}{input(d,'phone')}{input(d,'order_method')}</div></td>
      <td><button type="button" className="sd-view" disabled={saving} onClick={()=>showSupplier(d.clientKey)}>詳細編輯</button></td>

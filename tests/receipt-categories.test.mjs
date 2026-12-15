@@ -6,7 +6,7 @@ import {acceptReceiptSave,rebaseReceiptDraft} from '../lib/receipt-autosave.ts';
 const account={batch_id:'a',supplier_name:'甲',receipt_date:'2026-10-17',document_number:'',note:'',tax:null,total:null,source_fingerprint:'x',revision:1,run_id:'r',lines:[],receipt_categories:['食材']};
 test('invoice categories are optional, trim duplicates and retain custom labels',()=>{
  assert.deepEqual(receiptCategories([' 食材 ','食材','清潔用品',null]),['食材','清潔用品']);assert.deepEqual(receiptCategories('食材'),[]);
- assert.deepEqual(receiptCategoryOptions([{receipt_categories:['清潔用品','耗材']}]),['食材','酒水','耗材','清潔用品']);
+ assert.deepEqual(receiptCategoryOptions([{receipt_categories:['清潔用品','耗材']}]),['食材','酒水','耗材','設備','其他','清潔用品']);
  const draft=reviewDraft(account);assert.deepEqual(draft.receiptCategories,['食材']);assert.deepEqual(reviewPayload(account,draft,false).receipt_categories,['食材']);
  assert.deepEqual(reviewPayload(account,{...draft,receiptCategories:[]},false).receipt_categories,[]);
 });

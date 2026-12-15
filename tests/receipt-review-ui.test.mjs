@@ -140,7 +140,7 @@ test('quick create supplier preserves invoice input on failure and retries once'
  x.find(n=>n.props?.['aria-label']==='貨單供應商').props.onFocus();
  x.find(n=>n.props?.['aria-label']==='新供應商分類').props.onChange({target:{value:'酒水'}});
  x.fail(true);x.button('＋ 建立供應商「新廠商」').props.onClick();await settle();assert.equal(x.states[1].supplier,'新廠商');assert.equal(x.calls.length,0);
- x.fail(false);x.button('＋ 建立供應商「新廠商」').props.onClick();await settle();assert.equal(x.created.length,2);assert.equal(x.created[0].id,x.created[1].id);assert.equal(x.created[1].category,'酒水');assert.match(text(x.find(n=>n.props?.className==='receipt-supplier-category')),/酒水/);
+ x.fail(false);x.button('＋ 建立供應商「新廠商」').props.onClick();await settle();assert.equal(x.created.length,2);assert.equal(x.created[0].id,x.created[1].id);assert.equal(x.created[1].category,'酒水');assert.equal(x.find(n=>n.props?.['aria-label']==='編輯供應商分類').props.value,'酒水');
  x.find(n=>n.props?.['aria-label']==='貨單供應商').props.onFocus();assert.ok(x.button('新廠商'));assert.equal(x.button('＋ 建立供應商「新廠商」'),undefined);
 });
 
@@ -603,4 +603,32 @@ test('supplier defaults never reprice saved receipts, incomplete lines or printe
   const draft=h.applyReceiptTax({...old,entryMetadata:{taxPolicy}},old);
   assert.equal(draft.tax,tax);assert.equal(draft.total,'100');
  }
+});
+
+test('sponsorship preserves quantities, suppresses price history, and retains its nature on reopen',async()=>{
+ const x=harness({manualEntry:true});
+ const choose=value=>x.find(n=>n.props?.['aria-label']==='單據性質').props.onChange({target:{value}});
+ choose('n:贊助');
+ const payload=h.reviewPayload(row,x.states[1],false);
+ assert.equal(payload.receipt_entry_metadata.nature,'贊助');
+ assert.equal(payload.receipt_entry_metadata.skipPrice,true);
+ assert.equal(payload.lines[0].quantity,2);
+ const saved={...row,receipt_entry_metadata:payload.receipt_entry_metadata};
+ assert.equal(h.reviewDraft(saved).entryMetadata.nature,'贊助');
+ assert.equal(history.supplierItems([saved],'甲','other').length,0);
+ choose('n:雜購');
+ assert.equal(x.states[1].entryMetadata.skipPrice,true);
+ x.find(n=>n.type==='input'&&n.props.type==='checkbox'&&n.props.checked===false).props.onChange({target:{checked:true}});
+ assert.equal(x.states[1].entryMetadata.skipPrice,false);
+ choose('PURCHASE');assert.equal(x.states[1].entryMetadata.nature,undefined);
+});
+test('code lookup matches a package suffix only with a unique compatible unit and specification',()=>{
+ const x=harness({manualEntry:true});
+ const item={source_row:1,item_name:'測試麵粉 450克',item_code:'CP-9000',purchase_unit:'包',supplier_name:'甲',specification:'450克',listed_price:null};
+ x.states[16]=[item];x.states[1].lines[0].product_name='測試麵粉';x.states[1].lines[0].specification='450克';
+ const status=()=>nodes(x.render()).filter(n=>n.type==='small'&&n.props.className==='receipt-discount-hint').map(text);
+ assert.ok(status().includes('CP-9000'));
+ x.states[16].push({...item,source_row:2,item_code:'CP-9001'});
+ assert.ok(!status().includes('CP-9000'));
+ x.states[16]=[item];x.states[1].lines[0].unit='箱';assert.ok(!status().includes('CP-9000'));
 });

@@ -9,7 +9,7 @@ export type SupplierItem={name:string;unit:string;specification:string;price:num
 /** Saved history only; never mix removed records or raw, unreviewed OCR. */
 export function supplierItems(rows:ReviewAccount[],supplier:string,currentBatch:string):SupplierItem[]{
  const items=new Map<string,SupplierItem>();
- for(const row of [...rows].filter(r=>r.batch_id!==currentBatch&&r.record_state==='LIVE'&&(!supplier.trim()||r.supplier_name.trim()===supplier.trim())&&(r.edit_revision>0||r.status==='CHECKED')).sort((a,b)=>(b.receipt_date||'').localeCompare(a.receipt_date||''))){
+ for(const row of [...rows].filter(r=>!r.receipt_entry_metadata?.skipPrice&&r.batch_id!==currentBatch&&r.record_state==='LIVE'&&(!supplier.trim()||r.supplier_name.trim()===supplier.trim())&&(r.edit_revision>0||r.status==='CHECKED')).sort((a,b)=>(b.receipt_date||'').localeCompare(a.receipt_date||''))){
   const confirmed=!row.pending&&!row.source_changed&&!row.amount_conflict&&row.status!=='RECHECK'&&(row.review_completed||row.reviewed||row.status==='CHECKED');
   for(const line of row.lines){if(!line.product_name.trim()||!line.unit.trim()||line.handling&&line.handling!=='NORMAL')continue;
    const key=JSON.stringify([row.supplier_name.trim(),line.product_name.trim(),line.unit.trim(),line.specification||'']);

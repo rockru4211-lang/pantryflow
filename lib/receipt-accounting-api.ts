@@ -36,6 +36,8 @@ export async function saveReceiptAccount(storeId:string,batchId:string,data:Json
 export async function readScopedReceiptAccounts(storeId:string,signal:AbortSignal,from:string,to:string,supplier:string,batchId?:string){const r=await receiptRead(s=>client.rpc('get_baihuayuan_receipt_accounts',{p_store_id:storeId,p_from:from||null,p_to:to||null,p_supplier:['ALL','__SUPPLIER__'].includes(supplier)?null:supplier||null,p_batch_id:batchId||null}).abortSignal(s),signal);return receiptReadRows<import('./receipt-review').ReviewAccount>(r);}
 async function confirmReceiptPrices(storeId:string,batchId:string,data:Json,alreadyPublished:boolean){
  if(typeof window==='undefined'||!data||typeof data!=='object'||Array.isArray(data)||!Array.isArray(data.lines)||!data.lines.length)return;
+ const meta=data.receipt_entry_metadata;
+ if(meta&&typeof meta==='object'&&!Array.isArray(meta)&&(meta.skipPrice===true||meta.nature==='贊助'))return;
  if(!alreadyPublished&&data.review_completed!==true&&data.entry_completed!==true&&data.checked!==true&&data.confirm_received!==true)return;
  let prompt='';
  try{

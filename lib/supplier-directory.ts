@@ -41,7 +41,7 @@ export function supplierImport(rows:Record<string,unknown>[],existing:DirectoryS
   if(matches[0]&&matched.has(matches[0].id))throw Error(`「${name}」與另一列對應同一家供應商。`);if(matches[0])matched.add(matches[0].id);
   const draft=matches[0]?supplierDraft(matches[0]):{...emptySupplier,clientKey:`import-${index}`,name};
   for(const [field,label] of supplierFields)if(Object.hasOwn(row,label))draft[field]=String(row[label]??'');
-  if(Object.hasOwn(row,'分類')){const category=String(row['分類']||'').trim();if(![...SUPPLIER_CATEGORIES,'','調料','酒類','待分類'].includes(category))throw Error(`「${name}」分類不正確。`);draft.supplier_category=supplierCategory(category);}
+  if(Object.hasOwn(row,'分類')){const category=String(row['分類']||'').trim();if(![...SUPPLIER_CATEGORIES,...existing.map(s=>s.supplier_category),'','調料','酒類','待分類'].includes(category))throw Error(`「${name}」分類不正確。`);draft.supplier_category=supplierCategory(category);}
   if(Object.hasOwn(row,'合作狀態')){const status=String(row['合作狀態']||'常用');if(!['常用','備用','暫停合作'].includes(status))throw Error(`「${name}」合作狀態不正確。`);if(!matches[0])draft.is_active=status!=='暫停合作';if(status!=='暫停合作')draft.cooperation_status=status==='備用'?'BACKUP':'COMMON';}
   if(row['使用狀態']==='已移除')draft.is_removed=true;
   if(!matches[0]&&row['使用狀態']==='已停用')draft.is_active=false;

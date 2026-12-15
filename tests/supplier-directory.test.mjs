@@ -16,7 +16,7 @@ test('pausing preserves backup preference; reimport uses paused identity rather 
 
 test('supplier categories expose only food, beverages and supplies while accepting old imports',async()=>{
  const {SUPPLIER_CATEGORIES,supplierCategory}=await import('../lib/supplier-categories.ts');
- assert.deepEqual(SUPPLIER_CATEGORIES,['食材','酒水','耗材']);
+ assert.deepEqual(SUPPLIER_CATEGORIES,['食材','酒水','耗材','設備','其他']);
  for(const [old,next] of [['調料','食材'],['酒類','酒水'],['待分類',''],['耗材','耗材']]){
   assert.equal(supplierCategory(old),next);
   const [d]=supplierImport([{'供應商名稱':'青田','分類':old}],[original]);assert.equal(d.supplier_category,next);
