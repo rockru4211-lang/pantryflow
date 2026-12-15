@@ -662,3 +662,37 @@ test('receipt subtotal and saved total round down below half, keeping original l
  x.button('儲存').props.onClick();await settle();
  assert.equal(x.calls[0].d.total,13951);assert.equal(x.calls[0].d.lines[0].subtotal,13951.3992);
 });
+
+test('a known invoice alias selects its canonical supplier without a second record',async()=>{
+ const x=harness({manualEntry:true});x.setSuppliers([{id:'one',name:'甲茶行',aliases:['舊茶名','甲茶行有限公司'],supplier_category:'酒水'}],true);
+ x.effects[1]();await settle();
+ const input=()=>x.find(n=>n.props?.['aria-label']==='貨單供應商');
+ input().props.onChange({target:{value:'舊茶名'}});
+ assert.match(text(x.render()),/「舊茶名」為「甲茶行」的別名/);
+ assert.equal(x.button('＋ 建立供應商「舊茶名」'),undefined);
+ input().props.onKeyDown({key:'Enter',nativeEvent:{isComposing:true},preventDefault(){}});
+ assert.equal(input().props.value,'舊茶名');
+ input().props.onKeyDown({key:'Enter',nativeEvent:{isComposing:false},preventDefault(){}});
+ assert.equal(input().props.value,'甲茶行');
+ assert.equal(x.find(n=>n.props?.['aria-label']==='編輯供應商分類').props.value,'酒水');
+ assert.equal(x.created.length,0);
+});
+test('explicit supplier creation supports partial matches, cancellation and duplicate prevention',async()=>{
+ const x=harness({manualEntry:true,confirm:()=>true});
+ x.setSuppliers([{id:'one',name:'北方商行',aliases:['商行甲']}],true);x.effects[1]();await settle();
+ const field=label=>x.find(n=>n.props?.['aria-label']===label);
+ const change=(label,value)=>field(label).props.onChange({target:{value}});
+ x.button('＋ 新增廠商').props.onClick();
+ change('新廠商名稱','商行甲');
+ assert.ok(x.button('北方商行'));assert.equal(field('新供應商分類'),undefined);
+ x.button('取消').props.onClick();assert.equal(field('貨單供應商').props.value,'甲');
+ change('貨單供應商','北方');
+ x.button('＋ 新增廠商').props.onClick();
+ assert.equal(field('新廠商名稱').props.value,'北方');
+ assert.equal(x.button('＋ 建立供應商「北方」').props.disabled,true);
+ change('新供應商分類','食材');
+ x.button('＋ 建立供應商「北方」').props.onClick();await settle();
+ assert.equal(x.created.length,1);assert.equal(x.created[0].category,'食材');
+ assert.equal(field('貨單供應商').props.value,'北方');
+ assert.equal(x.states[1].lines[0].product_name,'麵粉');
+});

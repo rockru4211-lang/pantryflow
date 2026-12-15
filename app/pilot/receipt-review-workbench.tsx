@@ -141,16 +141,20 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   return()=>controller.abort();
  },[storeId,withCategoryDefaults,setDraft]);
  async function createSupplier(){
-  if(!draft||lock.current||!supplierEditable)return;const name=draft.supplier.trim();if(!name)return;
+  if(!draft||lock.current||!mayCreate)return;const name=candidateName;if(!name)return;
   const existing=exactReceiptSupplier(suppliers.rows,name);
-  if(existing){if(existing.is_active===false||existing.is_removed){setSupplierError('已有同名停用或移除的供應商，請至供應商資料確認。');return;}update('supplier',existing.name);setSupplierOpen(false);return;}
+  if(existing){if(existing.is_active===false||existing.is_removed){setSupplierError('已有同名停用或移除的供應商，請至供應商資料確認。');return;}chooseSupplier(existing.name);return;}
   if(!newSupplierCategory){setSupplierError('請先選擇供應商分類。');return;}
+  if(supplierMatches.length&&!window.confirm('已有相似廠商「'+supplierMatches[0].name+'」。確定另外建立「'+name+'」？'))return;
+  const switching=name!==draft.supplier.trim();
+  if(switching&&draft.lines.some(l=>l.row_key.startsWith('local-catalog-')&&l.quantity.trim())&&!window.confirm('更換廠商會清除常購品項的數量，確定繼續？'))return;
   const key=JSON.stringify({storeId,name,category:newSupplierCategory});if(supplierRetry.current?.key!==key)supplierRetry.current={key,id:crypto.randomUUID()};
   lock.current=true;setSaving(true);setSupplierError('');
   try{const saved=await createReceiptSupplier(storeId,name,supplierRetry.current.id,newSupplierCategory);if(!alive.current)return;supplierRetry.current=null;
    const next={...suppliersRef.current,store:storeId,rows:[...suppliersRef.current.rows.filter(s=>s.id!==saved.id),saved]};
    suppliersRef.current=next;setSuppliers(next);setNewSupplierCategory('');
-   setDraft(current=>current?withCategoryDefaults(selectSupplierTax(current,saved.name),row,true):current);setSupplierOpen(false);setSupplierNotice('已建立供應商，聯絡資料可之後補。');}
+   setDraft(current=>current?withCategoryDefaults(selectSupplierTax(switching?{...current,lines:current.lines.filter(l=>!l.row_key.startsWith('local-catalog-'))}:current,saved.name),row,true):current);
+   historyRequest.current++;setHistoryLoading(false);setCommonOpen(false);closeSupplier();setSupplierNotice('已建立供應商，聯絡資料可之後補。');}
   catch(e){if(alive.current){const m=e&&typeof e==='object'&&'message'in e?String(e.message):String(e);setSupplierError(/EXISTS|duplicate|23505/.test(m)?'已有同名或別名供應商，請重新讀取清單後選用。':'供應商尚未建立，名稱仍保留，可重試。');}}
   finally{lock.current=false;if(alive.current)setSaving(false);}
  }
@@ -270,7 +274,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   if(confirming&&retakePending.length){setError(receiptError('PHOTO_RETAKE_REQUIRED'));return;}
   let data:ReturnType<typeof reviewPayload>&{entry_completed?:boolean;review_completed?:boolean};
   try{
-   const classified=withCategoryDefaults(resolvedDraft,row);
+   const classified=withCategoryDefaults(catalogSupplier&&localStore&&draft.supplier!==row.supplier_name?{...resolvedDraft,supplier:catalogSupplier.name}:resolvedDraft,row);
    const prepared=confirming?receiptEntryDraft(classified):{...classified,lines:classified.lines.filter(line=>!line.row_key.startsWith('local-catalog-')||line.quantity.trim())};
    if(confirming){const issue=receiptCompletionError(prepared);if(issue)throw Error(issue);}
    data=reviewPayload(row,prepared,checked);
@@ -485,13 +489,27 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
    suppliersRef.current=next;setSuppliers(next);
    if(supplier)setDraft(d=>d?withCategoryDefaults(d,row,true):d);
    else if(kind==='nature')changeDocumentType(label?'n:'+label:'PURCHASE');
-   else if(label&&!catalogSupplier){setNewSupplierCategory(label);setSupplierOpen(true);}
+   else if(label&&(creating||!catalogSupplier)){setNewSupplierCategory(label);setSupplierOpen(true);}
   }catch{if(alive.current)setError('無法儲存，請確認名稱在 30 字內及供應商編輯權限。');}
   finally{lock.current=false;if(alive.current)setSaving(false);}
  }
  const [manage,setManage]=useState<Selection>();
  const [commonOpen,setCommonOpen]=useState(false);
  const [activeChoice,setActiveChoice]=useState(0);
+ const [newName,setNewName]=useState<string|null>(null);
+ const creating=newName!==null;
+ const candidateName=(newName??supplierName).trim();
+ const existingChoice=exactReceiptSupplier(supplierChoices,candidateName);
+ const supplierMatches=matchReceiptSuppliers(supplierChoices,candidateName);
+ const mayCreate=supplierEditable&&suppliers.store===storeId&&localStore&&!readOnly&&!receivingLocked;
+ function closeSupplier(){
+  setSupplierOpen(false);setNewName(null);setNewSupplierCategory('');
+ }
+ function chooseSupplier(name:string){
+  if(catalogSupplier?.name===name)setDraft(current=>current?withCategoryDefaults({...current,supplier:name}):current);
+  else update('supplier',name);
+  closeSupplier();
+ }
  const norm=(value?:string|null)=>value?.normalize('NFKC').replace(/\s+/gu,'').toLowerCase()||'';
  const sameVendor=(item:PurchaseBaselineRow)=>!!supplierName&&(item.catalog_aliases?.some(a=>norm(a.supplier)===norm(canonicalSupplier))||norm(item.supplier_name)===norm(canonicalSupplier)
   ||!!catalogSupplier&&exactReceiptSupplier(supplierChoices,item.supplier_name)?.id===catalogSupplier.id);
@@ -590,16 +608,37 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
     <fieldset className="receipt-entry-metadata" disabled={saving||readOnly}>
      <div className="receipt-entry-primary">
       <label>{equipment?'單據日期':'貨單日期'}<WorkDayPicker disabled={receivingLocked} label={equipment?'單據日期':'貨單日期'} value={draft.date} onChange={date=>update('date',date)}/></label>
-      <div className="receipt-supplier-field" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setSupplierOpen(false);}}>
-       <label>供應商<input disabled={receivingLocked} aria-label="貨單供應商" autoComplete="off" placeholder="輸入關鍵字選供應商" value={draft.supplier} maxLength={160} onFocus={()=>{setSupplierOpen(true);setItemPicker(null);}} onClick={()=>setSupplierOpen(true)} onKeyDown={e=>{if(e.key==='Escape'&&supplierOpen){e.stopPropagation();setSupplierOpen(false);}}} onChange={e=>{setNewSupplierCategory('');update('supplier',e.target.value);setSupplierOpen(true);}}/></label>
+      <div className="receipt-supplier-field" onMouseDown={e=>{if((e.target as HTMLElement).closest('button'))e.preventDefault();}} onBlur={e=>{
+       if(e.currentTarget.contains(e.relatedTarget)||saving)return;
+       if(!creating&&supplierOpen&&catalogSupplier&&supplierName!==canonicalSupplier)chooseSupplier(canonicalSupplier);
+       else if(!creating||e.relatedTarget)closeSupplier();
+      }}>
+       <div className="receipt-supplier-label"><span>供應商</span>
+        {mayCreate&&<button type="button" className="text-button" disabled={saving} onClick={()=>{
+         setNewName(selectedSupplier?'':supplierName);setSupplierOpen(true);setNewSupplierCategory('');setSupplierError('');setSupplierNotice('');setItemPicker(null);
+        }}>＋ 新增廠商</button>}
+       </div>
+       <input disabled={receivingLocked} aria-label="貨單供應商" autoComplete="off" placeholder="輸入關鍵字選供應商" value={draft.supplier} maxLength={160}
+        onFocus={()=>{if(creating){setNewName(null);setNewSupplierCategory('');}setSupplierOpen(true);setItemPicker(null);}} onClick={()=>setSupplierOpen(true)}
+        onKeyDown={e=>{
+         if(e.nativeEvent.isComposing)return;
+         if(e.key==='Escape'&&supplierOpen){e.stopPropagation();e.preventDefault();closeSupplier();}
+         if(e.key==='Enter'&&supplierOpen&&catalogSupplier){e.preventDefault();chooseSupplier(canonicalSupplier);}
+        }}
+        onChange={e=>{setNewName(null);setSupplierError('');setSupplierNotice('');setNewSupplierCategory('');update('supplier',e.target.value);setSupplierOpen(true);}}/>
        {supplierOpen&&<div className="receipt-supplier-picker" aria-label="供應商快選">
-        {supplierError&&<small>{supplierError}</small>}
-        {matchReceiptSuppliers(supplierChoices,draft.supplier).map(s=><button type="button" key={s.id} onClick={()=>{update('supplier',s.name);setSupplierOpen(false);}}>{s.name}</button>)}
-        {supplierEditable&&suppliers.store===storeId&&draft.supplier.trim()&&!selectedSupplier&&matchReceiptSuppliers(supplierChoices,draft.supplier).length===0&&<div className="receipt-create-supplier">
+        {supplierError&&<small role="alert">{supplierError}</small>}
+        {creating&&mayCreate&&<input aria-label="新廠商名稱" autoFocus autoComplete="off" maxLength={160} placeholder="輸入新廠商名稱" value={newName}
+         onChange={e=>{setNewName(e.target.value);setSupplierError('');}}
+         onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();e.preventDefault();closeSupplier();}}}/>}
+        {existingChoice&&(existingChoice.is_active===false||existingChoice.is_removed)&&<small>同名廠商已停用或移除，請至供應商資料確認。</small>}
+        {existingChoice&&existingChoice.name!==candidateName&&existingChoice.is_active!==false&&!existingChoice.is_removed&&<small>「{candidateName}」為「{existingChoice.name}」的別名</small>}
+        {mayCreate&&!existingChoice&&(creating||candidateName&&!supplierMatches.length)&&<div className="receipt-create-supplier">
          <select aria-label="新供應商分類" value={newSupplierCategory} onChange={e=>e.target.value==='__add'?void editOption('category'):setNewSupplierCategory(supplierCategory(e.target.value))}><option value="">請選供應商分類</option>{categories.map(category=><option key={category}>{category}</option>)}<option value="__add">＋ 新增分類</option></select>
-         <button type="button" disabled={saving||readOnly||!newSupplierCategory} onClick={()=>void createSupplier()}>＋ 建立供應商「{draft.supplier.trim()}」</button>
+         <button type="button" disabled={saving||!candidateName||!newSupplierCategory} onClick={()=>void createSupplier()}>{candidateName?'＋ 建立供應商「'+candidateName+'」':'建立並帶入'}</button>
         </div>}
-        <button type="button" onClick={()=>setSupplierOpen(false)}>收起</button>
+        {(!creating||candidateName)&&supplierMatches.map(s=><button type="button" key={s.id} onClick={()=>chooseSupplier(s.name)}>{s.name}</button>)}
+        <button type="button" onClick={closeSupplier}>{creating?'取消':'收起'}</button>
        </div>}
       </div>
       {catalogSupplier&&supplierEditable&&!readOnly&&<label>供應商分類<select aria-label="編輯供應商分類" disabled={saving} value={selectedSupplierCategory||''}

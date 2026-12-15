@@ -151,7 +151,9 @@ export function applySharedReceiptProduct(draft:ReviewDraft,index:number,product
 
 export function matchReceiptSuppliers(rows:ReceiptSupplierChoice[],query:string){
  const key=keywordKey(query);
- return rows.filter(row=>row.is_active!==false&&!row.is_removed&&[row.name,...row.aliases||[]].some(name=>keywordKey(name).includes(key))).slice(0,8);
+ const matches=rows.filter(row=>row.is_active!==false&&!row.is_removed&&[row.name,...row.aliases||[]].some(name=>keywordKey(name).includes(key)));
+ const exact=exactReceiptSupplier(matches,query);
+ return (exact?[exact,...matches.filter(row=>row.id!==exact.id)]:matches).slice(0,8);
 }
 export function receiptItemQuery(value:string){return value==='未命名品項'?'':value;}
 export function itemsForSupplier(items:SupplierItem[],supplier:string){

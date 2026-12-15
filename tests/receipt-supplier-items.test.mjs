@@ -121,3 +121,11 @@ test('keeping the original line clears the proposed link without changing transa
  assert.equal(kept.subtotal,'468');
  assert.equal(original.ingredient_id,'sparkling');
 });
+
+test('exact alias takes priority over a full page of partial results',async()=>{
+ const {matchReceiptSuppliers}=await import('../lib/receipt-supplier-items.ts');
+ const rows=Array.from({length:10},(_,i)=>({id:String(i),name:'測試'+i}));
+ rows.push({id:'target',name:'正式名稱',aliases:['測試']});
+ const options=matchReceiptSuppliers(rows,'測試');
+ assert.equal(options[0].id,'target');assert.equal(options.length,8);
+});

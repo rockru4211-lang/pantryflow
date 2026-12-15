@@ -248,3 +248,8 @@
 .receipt-common-options small{display:block;color:var(--beape-muted);margin-top:3px}
 .receipt-common-options button:hover{background:#f6ecdc}
 .receipt-review-edit .receipt-first-input{width:100%;margin:4px 0}
+.receipt-supplier-label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;font-size:14px}
+.receipt-supplier-label .text-button{padding:0 2px;min-height:0;font-size:13px;white-space:nowrap}
+.receipt-supplier-field>input,.receipt-supplier-picker>input{width:100%;min-width:0}
+.receipt-supplier-picker>small{display:block;padding:6px 10px;overflow-wrap:anywhere}
+.receipt-supplier-picker .receipt-create-supplier button:not(:disabled){background:var(--beape-selected);font-weight:600}
