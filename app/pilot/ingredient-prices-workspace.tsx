@@ -76,6 +76,7 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   }catch{setBaselineError(true);}
  },[store.id]);
  const hasBaseline=Array.isArray(baseline)&&baseline.length>0;
+ const activeBaseline=(baseline??[]).filter(row=>row.archived||/^CP-\d+$/.test(row.item_code||''));
  async function saveBaseline(row:PurchaseBaselineRow,action:BaselineAction,values:Record<string,string|number|null>={}){
   const result=await operationDeadline(signal=>supabase.rpc('manage_purchase_catalog_item' as never,{
    p_store_id:store.id,p_row:row.source_row,p_revision:row.revision??0,p_action:action,p_values:values,
@@ -206,7 +207,7 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  if(store.role==='STAFF')return <p role="alert">請使用主管或行政帳號查看食材價格。</p>;
  return <div className="recipe-workspace ingredient-prices-workspace"><div className={tab==='prices'?'price-hub-reading':undefined}>
  <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['codes','編碼管理'],['supply','供應紀錄'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);void reload().catch(()=>{});}}>{label}</button>)}</div>
- <header className="price-hub-heading"><h1>食材價格表 {tab==='prices'&&hasBaseline&&<small className="sheet-count">{baseline.filter(r=>!r.archived).length} 項使用中</small>}</h1> {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
+ <header className="price-hub-heading"><h1>食材價格表 {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1> {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
   <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void changeHistory();}}>歷史紀錄</button>
  </nav>}<button className="recipe-back" onClick={onBack}><ArrowLeft size={16}/>返回首頁</button></header>
@@ -217,7 +218,7 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  {tab==='changes'&&loaded&&<PriceChanges data={catalog}/>}
  {tab==='prices'&&sharedStore&&baseline===undefined&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
 
- {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable storeId={store.id} onCatalog={setBaseline} rows={baseline} storeName={store.name} save={saveBaseline} create={baseline.some(row=>row.can_manage)?createBaseline:undefined} saveUnits={async changes=>{
+ {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} save={saveBaseline} create={baseline.some(row=>row.can_manage)?createBaseline:undefined} saveUnits={async changes=>{
  const result=await operationDeadline(signal=>supabase.rpc('save_catalog_units' as never,{p_store_id:store.id,p_changes:changes} as never).abortSignal(signal));
  if(result.error||!Array.isArray(result.data))throw Error('換算未儲存');
  setBaseline(result.data as PurchaseBaselineRow[]);
