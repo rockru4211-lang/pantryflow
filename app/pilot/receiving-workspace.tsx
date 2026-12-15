@@ -384,7 +384,7 @@ function ReceivingWorkspace({
     return()=>c.abort();
   },[entryRouteId,entryRouteRetry,storeId,chain,fieldRole]);
   const openReceipt=(id:string,queue?:ReceiptInboxRow[])=>{if(chain||fieldRole){openEntry(id,queue);return;}setEntryRouteError('');setEntryQueue((queue||inbox).filter(r=>recordState(r.batch_id)==='LIVE'&&r.state!=='FILE_MISSING').map(r=>r.batch_id));setEntryRouteId(id);};
-  const entryIds=entryQueue.length?entryQueue:inbox.filter(r=>recordState(r.batch_id)==='LIVE'&&r.state!=='FILE_MISSING').map(r=>r.batch_id);
+  const entryIds=entryQueue.length?entryQueue.filter(id=>recordState(id)==='LIVE'):inbox.filter(r=>recordState(r.batch_id)==='LIVE'&&r.state!=='FILE_MISSING').map(r=>r.batch_id);
   const entryIndex=manualReviewId?entryIds.indexOf(manualReviewId):-1;
   const entryNext=entryIndex>=0?entryIds[entryIndex+1]||null:null;
   const entryPrevious=entryIndex>0?entryIds[entryIndex-1]:null;
@@ -573,6 +573,12 @@ function ReceivingWorkspace({
       {busy ? "處理中…" : label}
     </button>
   );
+  function removedDuplicate(id:string,number:string){
+    setRecordFlags(prev=>({...prev,[id]:{entity_id:id,state:'REMOVED',reason:'重複貨單 · '+number,updated_at:new Date().toISOString()}}));
+    setEntryQueue(old=>old.filter(key=>key!==id));
+    setMessage('已移除重複貨單 '+number);
+  }
+  const deletedDuplicates=inbox.filter(row=>recordState(row.batch_id)==='REMOVED'&&recordFlags[row.batch_id]?.reason?.startsWith('重複貨單 · '));
   const changeRecordState=async(id:string,state:'LIVE'|'TEST'|'REMOVED')=>{let reason:string|null=null;if(state==='REMOVED'){reason=window.prompt("請輸入移出原因，例如：重複建立、登記錯誤");if(!reason?.trim())return false;}setRecordFlagBusy(id);setMessage("");const{error}=await supabase.rpc("set_baihuayuan_record_state",{p_store_id:storeId,p_entity_type:"RECEIPT_BATCH",p_entity_id:id,p_state:state,p_reason:reason});if(error)setMessage(receiptError(error));else setRecordFlags(prev=>({...prev,[id]:{entity_id:id,state,reason,updated_at:new Date().toISOString()}}));setRecordFlagBusy(null);return !error;};
   const erpPending = batches.filter(pendingReceiptErp).filter(b=>recordState(b.id)==='LIVE');
   const activeRecordView=ledgerScope==='TEST'?'TEST':ledgerScope==='REMOVED'?'REMOVED':'LIVE';
@@ -815,7 +821,7 @@ function ReceivingWorkspace({
             </div>
             {ledgerBatchFilter&&<p className="shell-note">正在查看單張貨單明細。<button type="button" className="text-button" onClick={()=>setLedgerBatchFilter('')}>顯示全部貨單</button></p>}
             {ledgerBatchFilter&&!chain&&!fieldRole&&<ReceiptEntryMore key={ledgerBatchFilter} storeId={storeId} batchId={ledgerBatchFilter} disabled={busy||sheetEditing} hasSavedData onResult={()=>void refresh().catch(()=>{})}/>}
-            <ReceiptAccounting filterTarget={accountFilterTarget} externalTabs={externalTabs} desktopMode={desktop&&!chain} onInbox={()=>setPage("inbox")} toolsTarget={accountTools} registerLeave={registerReceiptLeave} onSuppliersLoaded={accountSuppliersLoaded} onFlag={(id,state)=>changeRecordState(id,state)} onConfirm={id=>{const row=ledger.find(r=>r.batch_id===id);if(row)void confirmReceiptBatch(row);}} enabled={!chain} key={`${storeId}:${userId}`} storeId={storeId} userId={userId} filters={{batchId:ledgerBatchFilter,from:ledgerDateFrom,to:ledgerDateTo,supplier:ledgerSupplier,supplierNames:initialSupplierNames,query:ledgerSearch,category:ledgerCategory,scope:ledgerScope}} lines={chain?ledger:[]} disabled={busy} editing={sheetEditing} onEditing={ledgerEditing} onSource={id=>openEntry(id)} editBatchId={accountEdit?.batchId} editRowKey={accountEdit?.rowKey} onEditClosed={()=>setAccountEdit(null)} onCorrected={account=>setLedger(old=>old.map(row=>{if(row.batch_id!==account.batch_id)return row;const line=account.lines.find(l=>l.row_key===row.row_key);return {...row,...line,supplier_name:account.supplier_name,receipt_date:account.receipt_date};}))}>
+            <ReceiptAccounting onRemoved={removedDuplicate} filterTarget={accountFilterTarget} externalTabs={externalTabs} desktopMode={desktop&&!chain} onInbox={()=>setPage("inbox")} toolsTarget={accountTools} registerLeave={registerReceiptLeave} onSuppliersLoaded={accountSuppliersLoaded} onFlag={(id,state)=>changeRecordState(id,state)} onConfirm={id=>{const row=ledger.find(r=>r.batch_id===id);if(row)void confirmReceiptBatch(row);}} enabled={!chain} key={`${storeId}:${userId}`} storeId={storeId} userId={userId} filters={{batchId:ledgerBatchFilter,from:ledgerDateFrom,to:ledgerDateTo,supplier:ledgerSupplier,supplierNames:initialSupplierNames,query:ledgerSearch,category:ledgerCategory,scope:ledgerScope}} lines={chain?ledger:[]} disabled={busy} editing={sheetEditing} onEditing={ledgerEditing} onSource={id=>openEntry(id)} editBatchId={accountEdit?.batchId} editRowKey={accountEdit?.rowKey} onEditClosed={()=>setAccountEdit(null)} onCorrected={account=>setLedger(old=>old.map(row=>{if(row.batch_id!==account.batch_id)return row;const line=account.lines.find(l=>l.row_key===row.row_key);return {...row,...line,supplier_name:account.supplier_name,receipt_date:account.receipt_date};}))}>
             <ReceiptLedgerTable onEditBatch={!chain?(batchId,rowKey)=>setAccountEdit({batchId,rowKey}):undefined} editSignal={sheetEditSignal} storeId={storeId} userId={userId} rows={visibleLedger} allRows={ledger} busy={busy||loading} recordView={activeRecordView} onEditing={ledgerEditing} onSaved={async()=>{await refresh();}} onSource={row=>openEntry(row.batch_id)} onConfirm={row=>void confirmReceiptBatch(row)} onFlag={(id,state)=>void changeRecordState(id,state)}/>
             <p className="receipt-detail-summary">{ledgerSummaryUnavailable?(ledgerError?'進貨資料暫時無法讀取':'進貨資料讀取中…'):`未稅合計 ${ledgerSummary.amount===null?'待核對':'NT$ '+ledgerSummary.amount.toLocaleString('zh-TW')}`}</p>
             {!visibleLedger.length&&<p className="shell-note">{ledgerError?"進貨明細彙總未能讀取。":loading?"正在讀取…":"目前沒有符合條件的進貨資料。"}</p>}
@@ -824,7 +830,7 @@ function ReceivingWorkspace({
           </div>}
         </>
       )}
-      {manualReviewId&&!fieldRole&&<ReceiptReviewWorkbench key={`${storeId}:${manualReviewId}`} storeId={storeId} batchId={manualReviewId} nextId={entryNext} previousId={entryPrevious} positionLabel={entryIndex>=0?`${entryIndex+1} / ${entryIds.length}`:undefined} onNavigate={(id,created)=>{
+      {manualReviewId&&!fieldRole&&<ReceiptReviewWorkbench onRemoved={removedDuplicate} key={`${storeId}:${manualReviewId}`} storeId={storeId} batchId={manualReviewId} nextId={entryNext} previousId={entryPrevious} positionLabel={entryIndex>=0?`${entryIndex+1} / ${entryIds.length}`:undefined} onNavigate={(id,created)=>{
         if(created)setEntryQueue(old=>{
           const queue=old.length?old:entryIds;
           const index=queue.indexOf(manualReviewId);
@@ -832,6 +838,21 @@ function ReceivingWorkspace({
         });
         setManualReviewId(id);
       }} manualEntry onClose={()=>{setManualReviewId(null);void refresh().catch(()=>{});}} onSaved={(saved)=>{setEntryProgress(old=>({...old,[saved.batch_id]:{categories:saved.receipt_categories||[],documentType:saved.receipt_entry_metadata?.equipment?.kind||(saved.receipt_entry_metadata?.nature?"n:"+saved.receipt_entry_metadata.nature:undefined),hasDetails:!!saved.receipt_entry_metadata?.equipment?.name.trim()||saved.lines.some(l=>!!l.product_name.trim()),saved:saved.edit_revision>0,reviewCompleted:saved.review_completed===true,financeSent:receiptFinanceSent(saved),checked:saved.status==='CHECKED',received:!!saved.received_at,missingPrices:receiptMissingPrices(saved.lines),missingDetails:!!receiptReceiveError(reviewDraft(saved))}}));void refresh().catch(()=>{});}}/>}
+      {page==='inbox'&&!fieldRole&&deletedDuplicates.length>0&&!inboxError&&<details className="receipt-duplicates-removed">
+        <summary>已刪除的重複貨單（{deletedDuplicates.length}）</summary>
+        {deletedDuplicates.map(original=>{
+          const flag=recordFlags[original.batch_id];
+          const name=[original?.batch_number||flag.reason?.slice('重複貨單 · '.length),original?.supplier_name,original?.receipt_date||original?.work_date].filter(Boolean).join(' · ');
+          return <div key={flag.entity_id}><span>{name}</span>
+            <button type="button" className="text-button" disabled={!!recordFlagBusy} onClick={()=>{setDownloadOriginal(false);setOriginalId(flag.entity_id);}}>查看原單</button>
+            <button type="button" className="shell-secondary" disabled={!!recordFlagBusy} onClick={async()=>{
+              if(!window.confirm('確定復原貨單「'+name+'」及其明細？'))return;
+              try{if(await changeRecordState(flag.entity_id,'LIVE')){setMessage('已復原貨單 '+name);await refresh();}}
+              catch{setRecordFlagBusy(null);setMessage('請重新讀取貨單，確認復原結果。');}
+            }}>復原</button>
+          </div>;
+        })}
+      </details>}
       {page === "inbox" && !fieldRole && <ReceiptSupplierInbox key={storeId}
         progress={entryProgress} progressError={entryProgressError} rows={inboxError?[]:inbox.filter(row=>recordState(row.batch_id)==='LIVE')}
         loading={loading||refreshing} error={inboxError} busy={busy}
@@ -1058,7 +1079,7 @@ function ReceivingWorkspace({
           {fieldRole?<>
             <button className="compact-card" disabled={!canReview||busy} onClick={()=>setCard('document')}><strong>{displayReceiptValue(value('supplier_name','document'))}</strong><small>{displayReceiptValue(value('receipt_date','document'))}・單號 {displayReceiptValue(value('document_number','document'))}</small></button>
             {rows.map((row,index)=><button className="compact-card" key={row} disabled={!canReview||busy} onClick={()=>setCard(row)}><strong>{index+1}. {displayReceiptValue(value('product',row))}</strong><span>{displayReceiptValue(value('quantity',row))} {displayReceiptValue(value('unit',row))}</span><small>{detail.mappings.find(m=>m.row_key===row)?.name||'商品尚未對應'}</small></button>)}
-          </>:!chain?<ReceiptReviewWorkbench key={`${storeId}:${batchId}`} storeId={storeId} batchId={batchId} nextId={null} onNavigate={setBatchId} manualEntry onClose={()=>setPage("list")} onSaved={()=>{void refresh().catch(()=>{});}}/>:detail.run&&<ReceiptDesktopReview
+          </>:!chain?<ReceiptReviewWorkbench onRemoved={removedDuplicate} key={`${storeId}:${batchId}`} storeId={storeId} batchId={batchId} nextId={null} onNavigate={setBatchId} manualEntry onClose={()=>setPage("list")} onSaved={()=>{void refresh().catch(()=>{});}}/>:detail.run&&<ReceiptDesktopReview
             key={`${userId}:${storeId}:${batchId}:${detail.run.id}`}
             storeId={storeId} userId={userId} batchId={batchId} runId={detail.run.id}
             fields={fields} mappings={detail.mappings} lineStates={detail.line_states||[]} manualLines={detail.manual_lines||[]} chain={chain} canReview={canReview} busy={busy}

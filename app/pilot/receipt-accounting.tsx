@@ -11,7 +11,7 @@ import ReceiptBulkReview from './receipt-bulk-review';
 import {exportRows} from './reports-workspace';
 import './receipt-accounting.css';
 import './report-table.css';
-type Props={filterTarget?:HTMLElement|null;externalTabs?:boolean;desktopMode?:boolean;onInbox?:()=>void;toolsTarget?:HTMLElement|null;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void;onSuppliersLoaded?:(names:string[])=>void;onFlag?:(id:string,state:'LIVE'|'TEST'|'REMOVED')=>Promise<boolean>|boolean|void;onConfirm?:(id:string)=>void;enabled?:boolean;storeId:string;userId:string;filters:AccountFilters;lines:AccountLine[];children:ReactNode;disabled:boolean;editing:boolean;onEditing:(key:string,active:boolean)=>void;onSource:(batchId:string)=>void;editBatchId?:string|null;editRowKey?:string;onEditClosed?:()=>void;onCorrected?:(row:ReviewAccount)=>void};
+type Props={onRemoved?:(id:string,number:string)=>void;filterTarget?:HTMLElement|null;externalTabs?:boolean;desktopMode?:boolean;onInbox?:()=>void;toolsTarget?:HTMLElement|null;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void;onSuppliersLoaded?:(names:string[])=>void;onFlag?:(id:string,state:'LIVE'|'TEST'|'REMOVED')=>Promise<boolean>|boolean|void;onConfirm?:(id:string)=>void;enabled?:boolean;storeId:string;userId:string;filters:AccountFilters;lines:AccountLine[];children:ReactNode;disabled:boolean;editing:boolean;onEditing:(key:string,active:boolean)=>void;onSource:(batchId:string)=>void;editBatchId?:string|null;editRowKey?:string;onEditClosed?:()=>void;onCorrected?:(row:ReviewAccount)=>void};
 export default function ReceiptAccounting(props:Props){return props.enabled===false?props.children:<ReceiptAccountingBody {...props}/>;}
 function ReceiptAccountingBody(props:Props){
  const [accounts,setAccounts]=useState<ReviewAccount[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loadedScope,setLoadedScope]=useState(''),[lastRead,setLastRead]=useState('');
@@ -58,9 +58,13 @@ function ReceiptAccountingBody(props:Props){
   <div hidden={props.externalTabs} className="receipt-account-tabs" role="tablist" aria-label="進貨檢視"><button type="button" role="tab" aria-selected="true" disabled={props.editing}>進貨明細</button>{props.onInbox&&<button type="button" role="tab" aria-selected="false" disabled={props.editing} onClick={props.onInbox}>貨單管理</button>}</div>
   {saveError&&<p role="alert" className="sheet-error">{saveError}</p>}
   {totals}{unavailable&&<p className="shell-note" role="status">{error?'資料尚未載入，請按重新讀取。':'正在讀取進貨明細…'}</p>}{props.toolsTarget&&createPortal(<button data-receipt-action="export" type="button" className="shell-secondary" disabled={unavailable||!!error||props.editing||!filtered.length} onClick={()=>void download()}>匯出</button>,props.toolsTarget)}<ReceiptBulkReview onEditReceipt={(id,rowKey)=>{const row=accounts.find(r=>r.batch_id===id);if(row)begin(row,rowKey);}} desktopMode={props.desktopMode} toolsTarget={props.toolsTarget} registerLeave={props.registerLeave} onFlag={async(id,state)=>{const ok=await props.onFlag?.(id,state);if(ok===true)setAccounts(old=>old.map(row=>row.batch_id===id?{...row,record_state:state}:row));return ok===true;}} onConfirm={props.onConfirm} storeId={storeId} userId={userId} rows={filtered} disabled={props.disabled||unavailable||!!error} onSource={openSource} onEditing={onEditing} onSaved={row=>{setAccounts(old=>old.map(a=>a.batch_id===row.batch_id?row:a));props.onCorrected?.(row);}}/>
-  {editId&&<ReceiptReviewWorkbench key={`${storeId}:${userId}:${editId}`} storeId={storeId} batchId={editId} initialRowKey={initialRowKey} nextId={nextId} previousId={previousId} positionLabel={queueIndex>=0?`${queueIndex+1} / ${activeQueue.length}`:undefined} onNavigate={(id,created)=>{
-   setQueue(created&&!activeQueue.some(item=>item.batch_id===id)?[...activeQueue.slice(0,queueIndex+1),created,...activeQueue.slice(queueIndex+1)]:activeQueue);
+  {editId&&<ReceiptReviewWorkbench key={`${storeId}:${userId}:${editId}`} storeId={storeId} batchId={editId} initialRowKey={initialRowKey} nextId={nextId} previousId={previousId} positionLabel={queueIndex>=0?`${queueIndex+1} / ${activeQueue.length}`:undefined} onNavigate={(id,created,removedId)=>{
+   setQueue(created&&!activeQueue.some(item=>item.batch_id===id)?[...activeQueue.slice(0,queueIndex+1),created,...activeQueue.slice(queueIndex+1)]:activeQueue.filter(a=>a.batch_id!==removedId));
    props.onEditClosed?.();setEdit({batchId:id});
+  }} onRemoved={(id,number)=>{
+    setAccounts(old=>old.filter(a=>a.batch_id!==id));
+    setQueue(old=>old.filter(a=>a.batch_id!==id));
+    props.onRemoved?.(id,number);
   }} manualEntry onClose={close} onSaved={corrected}/>}
  </section>;
 }

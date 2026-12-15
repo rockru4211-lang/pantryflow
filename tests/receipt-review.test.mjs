@@ -36,7 +36,7 @@ test('custody label reads the saved line and distinguishes unknown, zero, and ar
 test('tax entry updates the persisted total immediately, including zero and decimal tax',()=>{
  const d=reviewDraft({...row,total:null,lines:[{...row.lines[0],subtotal:3088.8}]});
  const first=changeReviewTax(d,'154');assert.equal(first.total,'3243');assert.equal(reviewPayload(row,first,false).total,3243);
- assert.equal(changeReviewTax(first,'154.44').total,'3243.44');assert.equal(changeReviewTax(first,'0').total,'3089');
+ assert.equal(changeReviewTax(first,'154.44').total,'3243');assert.equal(changeReviewTax(first,'0').total,'3089');
  assert.equal(changeReviewTax(first,'').tax,'');assert.equal(changeReviewTax(first,'bad').tax,'bad');
  const missing={...d,total:'',lines:[{...d.lines[0],subtotal:''}]};assert.equal(changeReviewTax(missing,'154').total,'');
 });
@@ -47,7 +47,7 @@ test('entry rounds net once, preserves printed totals and keeps absent tax unkno
  const taxed=changeReviewTax(d,'154');assert.equal(taxed.total,'3243');assert.equal(receiptEntryAmounts(taxed).difference,0.2);assert.equal(receiptEntryAmounts(taxed).roundedNet,true);
  taxed.total='3242';assert.equal(reviewPayload(row,taxed,false).total,3242);assert.equal(receiptEntryAmounts(taxed).roundedNet,false);
  assert.equal(reviewPayload(row,taxed,false).lines[0].unit_price,880);assert.equal(reviewPayload(row,taxed,false).lines[0].subtotal,3088.8);
- const two={...d,lines:[{...d.lines[0],subtotal:'1.2'},{...d.lines[0],row_key:'two',subtotal:'1.2'}]};assert.equal(receiptEntryAmounts(two).total,3);
+ const two={...d,lines:[{...d.lines[0],subtotal:'1.2'},{...d.lines[0],row_key:'two',subtotal:'1.2'}]};assert.equal(receiptEntryAmounts(two).total,2);
 });
 
 
@@ -85,4 +85,12 @@ test('purchase changes show the original and new purchase unit prices before sav
  const message=receiptPriceChangePrompt([{name:'核桃',unit:'包',before:350,after:370},{name:'紅酒',unit:'瓶',before:500,after:450}]);
  assert.match(message,/核桃：NT\$ 350 → 370／包（漲價）/);
  assert.match(message,/紅酒：NT\$ 500 → 450／瓶（降價）/);
+});
+
+test('automatic receipt totals use nearest dollar after summing with half ties away from zero',()=>{
+ for(const [subtotal,total] of [[13951.3992,13951],[13951.5,13952],[13951.9999,13952],[-1.5,-2],[0.49,0]]){
+  const d=reviewDraft({...row,total:null,tax:null,lines:[{...row.lines[0],subtotal}]});
+  assert.equal(receiptEntryAmounts(d).total,total);
+  assert.equal(receiptEntryAmounts({...d,tax:'0'}).total,total);
+ }
 });

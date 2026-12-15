@@ -50,14 +50,18 @@ export function reviewNet(draft:ReviewDraft):number|null{
  const adjustment=(parseAccountInput(draft.adjustment)??0)-(receiptDocumentDiscount(draft)?.amount??0);
  return !values.length||values.some(value=>value===null)?null:roundReceipt(values.reduce<number>((sum,value)=>sum+(value??0),0)+adjustment);
 }
-export function reviewTotal(draft:ReviewDraft):number|null{const net=reviewNet(draft),tax=parseAccountInput(draft.tax);return net===null||tax===null?null:Math.round((net+tax)*10000)/10000;}
+// Round once at document precision, including negative adjustments and half-dollar ties.
+function wholeDollar(value:number){
+ return Math.sign(value)*Math.floor(roundReceipt(Math.abs(value))+0.5);
+}
+export function reviewTotal(draft:ReviewDraft):number|null{const net=reviewNet(draft),tax=parseAccountInput(draft.tax);return net===null||tax===null?null:wholeDollar(net+tax);}
 /** Receipt entry keeps optional tax unknown and rounds only the net document sum. */
 export function receiptEntryAmounts(draft:ReviewDraft){
  const net=reviewNet(draft),tax=parseAccountInput(draft.tax),entered=parseAccountInput(draft.total);
- const suggested=net===null?null:Math.round((Math.ceil(net)+(tax??0))*10000)/10000;
+ const suggested=net===null?null:wholeDollar(net+(tax??0));
  const total=entered??suggested;
  const difference=net===null||total===null?null:Math.round((total-net-(tax??0))*10000)/10000;
- const roundedNet=net!==null&&total!==null&&difference!==null&&difference>0&&Math.abs(total-(suggested??0))<0.00001;
+ const roundedNet=net!==null&&total!==null&&difference!==null&&difference!==0&&Math.abs(total-(suggested??0))<0.00001;
  return {total,suggested,difference,roundedNet,roundedTotal:receiptRoundingAdjustment(net,tax,total)!==null};
 }
 /** Recalculate a suggested sum while retaining a separately recorded document total. */
@@ -78,7 +82,7 @@ export function applyReceiptTax(draft:ReviewDraft,previous:ReviewDraft,keepTotal
  let tax=mode==='MANUAL'?draft.tax:mode==='EXEMPT'?'0':'';
  try{
   const net=reviewNet(receiptEntryDraft(draft));
-  if(mode==='ADD5'&&net!==null)tax=String(Math.round(net/20));
+  if(mode==='ADD5'&&net!==null)tax=String(Math.sign(net)*Math.round(Math.abs(net)/20));
  }catch{/* Incomplete inputs must not produce a saved zero tax. */}
  let total=draft.total;
  try{
@@ -170,7 +174,7 @@ export function reviewError(e:unknown){const m=e&&typeof e==='object'&&'message'
 export function enteredSubtotal(draft:ReviewDraft){
  let subtotal=0,known=0,missing=0;
  for(const line of draft.lines){try{const amount=receiptHandling(line)==='CUSTODY_RELEASE'?0:parseAccountInput(line.subtotal);if(amount===null){missing++;continue;}subtotal+=amount;known++;}catch{missing++;}}
- return {subtotal:known?Math.round(subtotal*10000)/10000:null,missing};
+ return {subtotal:known?wholeDollar(subtotal):null,missing};
 }
 export function taxExclusivePrice(gross:string,rate:string){
  const price=parseAccountInput(gross),percent=parseAccountInput(rate);

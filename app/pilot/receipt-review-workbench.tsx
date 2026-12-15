@@ -6,7 +6,7 @@ import {WorkDayPicker} from './work-date-picker';
 import {Fragment,useCallback,useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
 import {supabase} from '@/lib/supabase-browser';
 import {receiptRead,receiptReadError} from '@/lib/receipt-read';
-import {readIngredientMatching,readSharedReceiptProducts,readScopedReceiptAccounts,saveReceiptReview,createReceiptSupplier,correctReceiptStore,createReceiptSamePhoto} from '@/lib/receipt-accounting-api';
+import {removeDuplicateReceipt,readIngredientMatching,readSharedReceiptProducts,readScopedReceiptAccounts,saveReceiptReview,createReceiptSupplier,correctReceiptStore,createReceiptSamePhoto} from '@/lib/receipt-accounting-api';
 import {accountMoney} from '@/lib/receipt-accounting';
 import ReceiptHandlingFields from './receipt-handling-fields';
 import {receiptTaxPolicies,applyReceiptTax,type ReceiptTaxPolicy,applyReviewCategoryDefaults,receiptDocumentTypes,receiptDocumentDiscount,receiptEntryDraft,setReceiptDocumentDiscount,type ReceiptEquipmentDocument,canExcludeReceiptCatalogLine,receiptCompletionError,receiptFinanceSent,receiptLineDifference,receiptHandling,receiptMissingPrices,isFreightName,changeReviewLine,changeReviewTax,reviewDraft,reviewError,reviewPayload,receiptEntryAmounts,enteredSubtotal,taxExclusivePrice,type ReviewAccount,type ReviewDraft} from '@/lib/receipt-review';
@@ -23,8 +23,8 @@ import {pendingReceiptPurchases,receiptError,receiptReviewFields,type ReceiptFie
 import {supplierReceiptCategories,supplierReceiptCategory,supplierItems,applySupplierItem,applySharedReceiptProduct,keepReceiptProductName,matchSharedReceiptProducts,sameReceiptProduct,matchSupplierItems,matchReceiptSuppliers,exactReceiptSupplier,itemsForSupplier,receiptItemQuery,type ReceiptSupplierChoice,type SharedReceiptProduct,type SupplierItem} from '@/lib/receipt-supplier-items';
 import {SUPPLIER_CATEGORIES,supplierCategory,type SupplierCategory} from '@/lib/supplier-categories';
 import './receipt-review-workbench.css';
-type Props={storeId:string;batchId:string;initialRowKey?:string;nextId:string|null;previousId?:string|null;positionLabel?:string;onNavigate?:(id:string,created?:ReviewAccount)=>void;manualEntry?:boolean;onClose:()=>void;onSaved:(row:ReviewAccount,next:boolean)=>void};
-export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,nextId,previousId,positionLabel,onNavigate,manualEntry=false,onClose,onSaved}:Props){
+type Props={storeId:string;batchId:string;initialRowKey?:string;nextId:string|null;previousId?:string|null;positionLabel?:string;onNavigate?:(id:string,created?:ReviewAccount,removedId?:string)=>void;manualEntry?:boolean;onRemoved?:(id:string,number:string)=>void;onClose:()=>void;onSaved:(row:ReviewAccount,next:boolean)=>void};
+export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,nextId,previousId,positionLabel,onNavigate,manualEntry=false,onRemoved,onClose,onSaved}:Props){
  const [row,setRow]=useState<ReviewAccount|null>(null),[draft,writeDraft]=useState<ReviewDraft|null>(null),[original,setOriginal]=useState('');
  const [urls,setUrls]=useState<Record<string,string>>({}),[error,setError]=useState(''),[saving,setSaving]=useState(false),[reload,setReload]=useState(0);
  const dialog=useRef<HTMLDialogElement>(null),lock=useRef(false),retry=useRef<{key:string;id:string}|null>(null),alive=useRef(true);
@@ -87,7 +87,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  const [targetStore,setTargetStore]=useState(storeId);
  const [discountOpen,setDiscountOpen]=useState(false),[discountKind,setDiscountKind]=useState<'PERCENT'|'AMOUNT'>('AMOUNT'),[discountValue,setDiscountValue]=useState('');
  const [lineDiscountOpen,setLineDiscountOpen]=useState(false);
- const [action,setAction]=useState<'save'|'move'|'same-photo'>('save');
+ const [action,setAction]=useState<'save'|'move'|'same-photo'|'remove'>('save');
  const [excludeKeys,setExcludeKeys]=useState<string[]|null>(null);
  const [pickerCatalog,setPickerCatalog]=useState<{store:string;catalog:IngredientMatching}>();
 
@@ -224,6 +224,27 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   target?.focus({preventScroll:true});
   target?.scrollIntoView({block:'nearest',inline:'nearest'});
  },[initialRowKey,readyForFocus]);
+ const canRemoveDuplicate=!!row&&row.batch_id===batchId&&row.can_edit&&row.record_state==='LIVE'
+  &&!row.received_at&&row.receipt_status!=='COMPLETED'&&!row.lines.some(l=>l.custody_posted);
+ async function deleteDuplicate(){
+  if(!row||!canRemoveDuplicate||lock.current)return;
+  const number=row.batch_number||batchId;
+  const title=[number,row.supplier_name,row.receipt_date].filter(Boolean).join(' · ');
+  if(!window.confirm(['確定刪除這張重複貨單？',title,
+   dirty?'這張貨單尚未儲存的修改會一併捨棄。':'',
+   receiptFinanceSent(row)?'這張貨單已送對帳，請確認保留的貨單正確。':'',
+   '只移除本張及其明細，保留原始照片與其他貨單。可從貨單管理的「已刪除的重複貨單」復原。'].filter(Boolean).join('\n')))return;
+  lock.current=true;setSaving(true);setAction('remove');setError('');refreshEpoch.current++;
+  try{
+   await removeDuplicateReceipt(storeId,batchId,number);
+   if(!alive.current)return;
+   draftRef.current={dirty:false,row:null};
+   onRemoved?.(batchId,number);
+   if(nextId&&onNavigate)onNavigate(nextId,undefined,batchId);else onClose();
+  }catch(e){
+   if(alive.current)setError(/APP_FORBIDDEN|42501/.test(String((e as {message?:string})?.message))?'沒有移除此貨單的權限。':'未能確認刪除結果，請重新讀取貨單清單。');
+  }finally{lock.current=false;if(alive.current)setSaving(false);}
+ }
  function close(){if(lock.current)return;if(dirty&&!window.confirm('還有未儲存修正。確定捨棄並關閉？'))return;onClose();}
  function navigate(id:string|null|undefined){if(!id||lock.current||!onNavigate)return;if(dirty){void save(false,false,false,id);return;}onNavigate(id);}
  function reloadData(){if(lock.current)return;if(row){void readRecognition();return;}setError('');setReload(n=>n+1);}
@@ -546,7 +567,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   if(!dirty)setRetakePage(documentId);
  }
  return <dialog ref={dialog} className={`receipt-review-workbench receipt-account-dialog receipt-manual-workbench receipt-unified-workbench${extraColumns?" extra-columns":""}`} aria-label="貨單核對" onCancel={e=>{e.preventDefault();close();}}>
-  <header><div><h2>貨單建檔</h2>{!draft?.number&&row?.batch_number&&<small>{row.batch_number}</small>}</div><div className="receipt-entry-navigation">{onNavigate&&<><button type="button" className="shell-secondary" disabled={saving||!previousId} onClick={()=>navigate(previousId)}>上一張</button><small>{positionLabel}</small><button type="button" className="shell-secondary" disabled={saving||!nextId} onClick={()=>navigate(nextId)}>下一張</button></>}<button type="button" className="shell-secondary" disabled={saving} onClick={close}>關閉</button></div></header>
+  <header><div><h2>貨單建檔</h2>{!draft?.number&&row?.batch_number&&<small>{row.batch_number}</small>}</div><div className="receipt-entry-navigation">{canRemoveDuplicate&&<button type="button" className="text-button danger-text" disabled={saving} onClick={()=>void deleteDuplicate()}>刪除重複貨單</button>}{onNavigate&&<><button type="button" className="shell-secondary" disabled={saving||!previousId} onClick={()=>navigate(previousId)}>上一張</button><small>{positionLabel}</small><button type="button" className="shell-secondary" disabled={saving||!nextId} onClick={()=>navigate(nextId)}>下一張</button></>}<button type="button" className="shell-secondary" disabled={saving} onClick={close}>關閉</button></div></header>
   {supplierNotice&&<p className="receipt-account-help" role="status">{supplierNotice}</p>}
   {error&&!draft&&<p className="sheet-error" role="alert">{error} <button type="button" className="text-button" disabled={saving} onClick={reloadData}>重新讀取</button></p>}
   {!draft&&!error&&<p role="status">正在讀取這張貨單…</p>}
@@ -759,7 +780,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
      {removed.length>0&&<div className="receipt-undo" role="status">已移除 {removed.length} 項，儲存後生效。<button type="button" className="text-button" onClick={undoRemove}>復原上一項</button></div>}
      <div className="receipt-review-head" hidden={!extraColumns&&!Number(draft.adjustment)&&!draft.adjustmentNote}><label>其他金額調整<input aria-label="貨單調整金額" inputMode="decimal" value={draft.adjustment} onChange={e=>update('adjustment',e.target.value)}/></label><label className="wide">調整說明（可後補）<input aria-label="貨單調整說明" placeholder="折讓、運費或尾差，可之後補充" value={draft.adjustmentNote} maxLength={2000} onChange={e=>update('adjustmentNote',e.target.value)}/></label></div>
      <div className="receipt-review-head"><div><span>明細小計</span><strong>{accountMoney(enteredSubtotal(billableDraft??draft).subtotal)}</strong>{documentDiscount&&<small>整單折抵 {discountAmount===undefined?'待確認':accountMoney(discountAmount)}</small>}</div><label>稅額（選填）<input aria-label="貨單稅額" inputMode="decimal" placeholder="月底才有可留空，確認免稅填 0" value={draft.tax} onChange={e=>update('tax',e.target.value)}/></label><label>原單總額<input aria-label="貨單含稅金額" inputMode="decimal" placeholder={amounts?.suggested!==null&&amounts?.suggested!==undefined?`自動加總 ${amounts.suggested}`:'依原單填寫'} value={draft.total} onChange={e=>update('total',e.target.value)}/></label></div>
-     {(enteredSubtotal(billableDraft??draft).missing>0||Math.abs(amounts?.difference??0)>0.00001)&&<p className="receipt-account-help">{enteredSubtotal(billableDraft??draft).missing>0&&<span>尚有 {enteredSubtotal(billableDraft??draft).missing} 筆金額未填，小計僅計已填項目。 </span>}{amounts?.difference!==null&&amounts?.difference!==undefined&&Math.abs(amounts.difference)>0.00001&&<span>{amounts.roundedTotal?'四捨五入調整':amounts.roundedNet?'未稅進位':'原單差額'} {amounts.difference>0?'+':''}{accountMoney(amounts.difference)} · 依原單總額儲存。 </span>}</p>}
+     {(enteredSubtotal(billableDraft??draft).missing>0||(!amounts?.roundedNet&&Math.abs(amounts?.difference??0)>0.00001))&&<p className="receipt-account-help">{enteredSubtotal(billableDraft??draft).missing>0&&<span>尚有 {enteredSubtotal(billableDraft??draft).missing} 筆金額未填，小計僅計已填項目。 </span>}{amounts?.difference!==null&&amounts?.difference!==undefined&&!amounts.roundedNet&&Math.abs(amounts.difference)>0.00001&&<span>原單差額 {amounts.difference>0?'+':''}{accountMoney(amounts.difference)} · 依原單總額儲存。 </span>}</p>}
      {reconciliationAvailable&&<div className="receipt-review-actions"><small>{row.status==='CHECKED'?'已完成對帳':draft.tax.trim()===''?'待補稅額':'待對帳'}</small>{!readOnly&&<button type="button" className="shell-secondary" disabled={saving||dirty||pendingRetake||targetStore!==storeId||!['UNCHECKED','CHECKED'].includes(row.status)} onClick={()=>void save(row.status!=='CHECKED',false)}>{row.status==='CHECKED'?'取消對帳':'完成對帳'}</button>}</div>}
      <details hidden={!extraColumns} className="receipt-tax-converter"><summary>含稅價換算</summary><div className="receipt-review-head"><label>換算明細<select aria-label="換算明細" value={taxLine} onChange={e=>setTaxLine(Number(e.target.value))}>{draft.lines.map((line,i)=><option key={line.row_key} value={i}>{i+1}. {line.product_name||'未命名'}</option>)}</select></label><label>含稅單價<input aria-label="含稅單價" inputMode="decimal" value={grossPrice} onChange={e=>setGrossPrice(e.target.value)}/></label><label>稅率（%）<input aria-label="換算稅率" inputMode="decimal" placeholder="自行填寫" value={taxRate} onChange={e=>setTaxRate(e.target.value)}/></label></div><button type="button" className="shell-secondary" onClick={convertPrice}>換算並套用未稅單價</button><small>僅修改所選明細單價；整張貨單稅額依原單填寫。</small></details>
      <details className="receipt-tax-converter"><summary>{draft.note.trim()?'備註（已有內容）':'備註'}</summary><label>貨單備註<textarea aria-label="貨單對帳備註" rows={2} value={draft.note} maxLength={2000} onChange={e=>update('note',e.target.value)}/></label></details>
@@ -770,8 +791,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
    {error&&<p className="sheet-error receipt-entry-error" role="alert">{error} {/重新讀取/.test(error)&&<button type="button" className="text-button" disabled={saving} onClick={reloadData}>重新讀取</button>}</p>}
    <div className="receipt-entry-totals">
     <strong>合計 {accountMoney(amounts?.total??null)}</strong>
-    {!!draft.total.trim()&&amounts?.difference!=null&&Math.abs(amounts.difference??Infinity)<0.00001&&<small role="status">金額相符</small>}
-    <small role="status">{saving?(action==='move'?'移轉門市中…':action==='same-photo'?'使用同一張原單新增中…':'儲存中…'):dirty?'未儲存':pendingRetake?'待重拍':row?.review_completed?'已完成建檔':row?.edit_revision?'已儲存':'待建檔'}</small>
+    {!!draft.total.trim()&&amounts?.difference!=null&&(amounts.roundedNet||Math.abs(amounts.difference)<0.00001)&&<small role="status">金額相符</small>}
+    <small role="status">{saving?(action==='remove'?'移除中…':action==='move'?'移轉門市中…':action==='same-photo'?'使用同一張原單新增中…':'儲存中…'):dirty?'未儲存':pendingRetake?'待重拍':row?.review_completed?'已完成建檔':row?.edit_revision?'已儲存':'待建檔'}</small>
    </div>
    <div>
     <button type="button" className="shell-secondary" disabled={saving||readOnly} onClick={()=>void save(false,false)}>儲存</button>

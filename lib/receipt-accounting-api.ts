@@ -116,3 +116,13 @@ export async function createReceiptSamePhoto(storeId:string,batchId:string,data:
  if(r.error)throw r.error;if(!r.data||typeof r.data!=='object'||Array.isArray(r.data)||r.data.saved!==true||!r.data.account||!r.data.source_account)throw Error('SAVE_NOT_CONFIRMED');
  return r.data as unknown as {account:import('./receipt-review').ReviewAccount;source_account:import('./receipt-review').ReviewAccount};
 }
+
+/** Reversible batch flag only. The original photo may be shared by other receipts. */
+export async function removeDuplicateReceipt(storeId:string,batchId:string,number:string){
+ const {data,error}=await operationDeadline(signal=>supabase.rpc('set_baihuayuan_record_state',{
+  p_store_id:storeId,p_entity_type:'RECEIPT_BATCH',p_entity_id:batchId,p_state:'REMOVED',
+  p_reason:'重複貨單 · '+number,
+ }).abortSignal(signal));
+ if(error)throw error;
+ if(!data||typeof data!=='object'||Array.isArray(data)||data.entity_id!==batchId||data.state!=='REMOVED')throw Error('REMOVE_NOT_CONFIRMED');
+}
