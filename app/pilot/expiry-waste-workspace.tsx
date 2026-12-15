@@ -1,4 +1,5 @@
 "use client";
+import {measureUnit} from '@/lib/measure-unit';
 import {WorkDayPicker,WorkMonthPicker} from './work-date-picker';
 import WorkspaceEditDialog from './workspace-edit-dialog';
 import FieldProductForm from "./field-product-form";
@@ -475,14 +476,14 @@ export default function ExpiryWasteWorkspace({
       ...(item?.unit ? [item.unit] : []),
       ...data.products.flatMap((p) => (p.base_unit ? [p.base_unit] : [])),
       ...units,
-    ]),
+    ].map(measureUnit)),
   ];
   const unitInput = (label: string) => (
     <select
       name="unit"
       aria-label={label}
       required
-      value={unit}
+      value={measureUnit(unit)}
       onChange={(e) => setUnit(e.target.value)}
     >
       <option value="">選擇單位</option>
@@ -1275,14 +1276,14 @@ export default function ExpiryWasteWorkspace({
           <label><span>實際發生時間</span><input type="datetime-local" value={wasteBackfill.occurred_at} onChange={e=>setWasteBackfill({...wasteBackfill,occurred_at:e.target.value})}/></label>
           <label><span>品項</span><select value={wasteBackfill.product_id} onChange={e=>{const p=data.products.find(p=>p.id===e.target.value);setWasteBackfill({...wasteBackfill,product_id:e.target.value,unit:p?.base_unit||wasteBackfill.unit});}}><option value="">選擇品項</option>{data.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           <label><span>數量</span><input type="number" min="0.001" step="0.001" value={wasteBackfill.quantity} onChange={e=>setWasteBackfill({...wasteBackfill,quantity:e.target.value})}/></label>
-          <label><span>單位</span><select value={wasteBackfill.unit} onChange={e=>setWasteBackfill({...wasteBackfill,unit:e.target.value})}><option value="">選擇單位</option>{unitOptions.map(u=><option key={u}>{u}</option>)}</select></label>
+          <label><span>單位</span><select value={measureUnit(wasteBackfill.unit)} onChange={e=>setWasteBackfill({...wasteBackfill,unit:e.target.value})}><option value="">選擇單位</option>{unitOptions.map(u=><option key={u}>{u}</option>)}</select></label>
           <label><span>廢棄原因</span><select value={wasteBackfill.reason} onChange={e=>setWasteBackfill({...wasteBackfill,reason:e.target.value})}>{wasteReasons.map(r=><option key={r}>{r}</option>)}</select></label>
           <label><span>成本單價（選填；留空帶入食材價格表）</span><input type="number" min="0" step="any" value={wasteBackfill.unit_price} onChange={e=>setWasteBackfill({...wasteBackfill,unit_price:e.target.value})}/></label>
           <label><span>原現場經手人（選填）</span><input value={wasteBackfill.original_actor_name} onChange={e=>setWasteBackfill({...wasteBackfill,original_actor_name:e.target.value})}/></label>
           <label><span>補登原因</span><select value={wasteBackfill.backfill_reason} onChange={e=>setWasteBackfill({...wasteBackfill,backfill_reason:e.target.value})}><option>門市漏登</option><option>紙本補登</option><option>主管回報</option><option>其他</option></select></label>
           <label className="admin-backfill-wide"><span>備註（選填）</span><input value={wasteBackfill.note} onChange={e=>setWasteBackfill({...wasteBackfill,note:e.target.value})}/></label>
         </div><div className="admin-backfill-actions"><button type="button" className="shell-secondary" onClick={()=>setWasteBackfillOpen(false)}>取消</button><button type="button" className="shell-primary" disabled={busy||uncertain} onClick={()=>void saveWasteBackfill()}>{busy?"儲存中…":"完成補登"}</button></div></section>}
-        {permissions.review&&pendingWasteReviews.length>0&&<section className="shell-section"><div className="shell-section-head"><h2>待行政確認</h2><span>{pendingWasteReviews.length} 筆</span></div><div className="shell-card shell-list">{pendingWasteReviews.map(w=><button type="button" className="shell-list-row" key={w.id} onClick={()=>{setWasteDetail(w);setWasteReviewDraft({quantity:String(w.quantity),unit_price:w.suggested_price===null||w.suggested_price===undefined?"":String(w.suggested_price)});go("waste-detail");}}><span><strong>{w.name} {w.quantity} {w.unit}</strong><small>{w.reason}・{w.actor_name}・待確認</small></span><b>›</b></button>)}</div></section>}
+        {permissions.review&&pendingWasteReviews.length>0&&<section className="shell-section"><div className="shell-section-head"><h2>待行政確認</h2><span>{pendingWasteReviews.length} 筆</span></div><div className="shell-card shell-list">{pendingWasteReviews.map(w=><button type="button" className="shell-list-row" key={w.id} onClick={()=>{setWasteDetail(w);setWasteReviewDraft({quantity:String(w.quantity),unit_price:w.suggested_price===null||w.suggested_price===undefined?"":String(w.suggested_price)});go("waste-detail");}}><span><strong>{w.name} {w.quantity} {measureUnit(w.unit)}</strong><small>{w.reason}・{w.actor_name}・待確認</small></span><b>›</b></button>)}</div></section>}
         <div className="transfer-entry-grid">
           {field && (
             <button
@@ -1444,7 +1445,7 @@ export default function ExpiryWasteWorkspace({
             {duplicate && (
               <p className="shell-note">
                 {name} {displayTime(duplicate.created_at)} 已登記{" "}
-                {duplicate.quantity} {duplicate.unit}，仍要新增嗎？
+                {duplicate.quantity} {measureUnit(duplicate.unit)}，仍要新增嗎？
               </p>
             )}
             <div className="field-operation-actions">
@@ -1475,7 +1476,7 @@ export default function ExpiryWasteWorkspace({
           <label><span>實際發生時間</span><input type="datetime-local" value={wasteBackfill.occurred_at} onChange={e=>setWasteBackfill({...wasteBackfill,occurred_at:e.target.value})}/></label>
           <label><span>品項</span><select value={wasteBackfill.product_id} onChange={e=>{const p=data.products.find(p=>p.id===e.target.value);setWasteBackfill({...wasteBackfill,product_id:e.target.value,unit:p?.base_unit||wasteBackfill.unit});}}><option value="">選擇品項</option>{data.products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           <label><span>數量</span><input type="number" min="0.001" step="0.001" value={wasteBackfill.quantity} onChange={e=>setWasteBackfill({...wasteBackfill,quantity:e.target.value})}/></label>
-          <label><span>單位</span><select value={wasteBackfill.unit} onChange={e=>setWasteBackfill({...wasteBackfill,unit:e.target.value})}><option value="">選擇單位</option>{unitOptions.map(u=><option key={u}>{u}</option>)}</select></label>
+          <label><span>單位</span><select value={measureUnit(wasteBackfill.unit)} onChange={e=>setWasteBackfill({...wasteBackfill,unit:e.target.value})}><option value="">選擇單位</option>{unitOptions.map(u=><option key={u}>{u}</option>)}</select></label>
           <label><span>廢棄原因</span><select value={wasteBackfill.reason} onChange={e=>setWasteBackfill({...wasteBackfill,reason:e.target.value})}>{wasteReasons.map(r=><option key={r}>{r}</option>)}</select></label>
           <label><span>成本單價（選填；留空帶入食材價格表）</span><input type="number" min="0" step="any" value={wasteBackfill.unit_price} onChange={e=>setWasteBackfill({...wasteBackfill,unit_price:e.target.value})}/></label>
           <label><span>原現場經手人（選填）</span><input value={wasteBackfill.original_actor_name} onChange={e=>setWasteBackfill({...wasteBackfill,original_actor_name:e.target.value})}/></label>
@@ -1619,7 +1620,7 @@ export default function ExpiryWasteWorkspace({
                     </small>
                   </span>
                   <strong>
-                    {w.quantity} {w.unit}
+                    {w.quantity} {measureUnit(w.unit)}
                   </strong>
                 </div>
               ))}
@@ -1684,7 +1685,7 @@ export default function ExpiryWasteWorkspace({
             <p>
               品項：{completion.name}
               <br />
-              數量：{completion.quantity} {completion.unit}
+              數量：{completion.quantity} {measureUnit(completion.unit)}
               <br />
               原因：{completion.reason}
               {completion.zone_name && (

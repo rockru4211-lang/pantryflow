@@ -1,4 +1,5 @@
 'use client';
+import {measureUnit,measureOptions} from '@/lib/measure-unit';
 
 import {WorkDayPicker} from './work-date-picker';
 import {useEffect,useRef,useState} from 'react';
@@ -9,7 +10,7 @@ import type {RecipePriceInput} from './recipe-price-editor';
 import RecipeModal from './recipe-modal';
 import {recipeInputUnits} from './recipe-inline-price';
 
-const units=(current:string)=>[...new Set([current,...recipeInputUnits])].filter(Boolean);
+const units=(current:string)=>measureOptions([current,...recipeInputUnits]);
 const statusLabel=(row:PriceRegisterRow)=>row.status==='missing'?'待補價格':row.status==='pending'?'待確認':row.status==='current'?'食譜使用中':'其他報價';
 const safeLink=(url?:string)=>url&&/^https?:\/\//i.test(url)?url:undefined;
 type Props={workspace:RecipeWorkspace;loaded:boolean;onSave:(data:RecipePriceInput)=>Promise<boolean>;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void};
@@ -66,10 +67,10 @@ export default function RecipePriceRegister({workspace,loaded,onSave,registerLea
      <label>食材名稱<input aria-label="對照食材名稱" value={draft.name} readOnly={!!editing.row} list="price-register-products" onChange={e=>{const name=e.target.value,matches=workspace.products.filter(p=>p.name===name);change({name,productId:matches.length===1?matches[0].id:''});}}/><datalist id="price-register-products">{workspace.products.map(p=><option key={p.id} value={p.name}>{p.specification}</option>)}</datalist></label>
      <label>供應商<input aria-label="食材供應商" list="price-register-suppliers" placeholder="搜尋或填寫供應商" value={draft.supplier} onChange={e=>{const name=e.target.value,matches=(workspace.suppliers||[]).filter(s=>s.name===name);change({supplier:name,supplierId:matches.length===1?matches[0].id:''});}}/><datalist id="price-register-suppliers">{[...new Set([...(workspace.suppliers||[]).map(s=>s.name),...suppliers])].map(s=><option key={s} value={s}/>)}</datalist></label>
      <label>採購／原表單價<input aria-label="採購單價" type="number" inputMode="decimal" step="any" min="0" value={draft.amount} onChange={e=>change({amount:e.target.value})}/></label>
-     <label>採購單位<select aria-label="採購單位" value={draft.purchaseUnit} onChange={e=>change({purchaseUnit:e.target.value,content:''})}>{units(draft.purchaseUnit).map(u=><option key={u}>{u}</option>)}</select></label>
-     <label>最小計價單位<select aria-label="最小計價單位" value={draft.unit} onChange={e=>change({unit:e.target.value,contentUnit:e.target.value})}>{units(draft.unit).map(u=><option key={u}>{u}</option>)}</select></label>
+     <label>採購單位<select aria-label="採購單位" value={measureUnit(draft.purchaseUnit)} onChange={e=>change({purchaseUnit:e.target.value,content:''})}>{units(draft.purchaseUnit).map(u=><option key={u}>{u}</option>)}</select></label>
+     <label>最小計價單位<select aria-label="最小計價單位" value={measureUnit(draft.unit)} onChange={e=>change({unit:e.target.value,contentUnit:e.target.value})}>{units(draft.unit).map(u=><option key={u}>{u}</option>)}</select></label>
      <label>品牌／規格<input aria-label="食材品牌或規格" placeholder="可填品牌或其他規格" value={draft.specification} onChange={e=>change({specification:e.target.value})}/></label>
-     {recipeUnit(draft.purchaseUnit)!==recipeUnit(draft.unit)&&<><label>每 1 {draft.purchaseUnit} 內容量<input aria-label="每採購單位內容量" type="number" inputMode="decimal" min="0" step="any" placeholder="例如 750" value={draft.content} onChange={e=>change({content:e.target.value})}/></label><label>內容量單位<select aria-label="內容量單位" value={draft.contentUnit} onChange={e=>change({contentUnit:e.target.value})}>{units(draft.contentUnit).map(u=><option key={u}>{u}</option>)}</select></label></>}
+     {recipeUnit(draft.purchaseUnit)!==recipeUnit(draft.unit)&&<><label>每 1 {draft.purchaseUnit} 內容量<input aria-label="每採購單位內容量" type="number" inputMode="decimal" min="0" step="any" placeholder="例如 750" value={draft.content} onChange={e=>change({content:e.target.value})}/></label><label>內容量單位<select aria-label="內容量單位" value={measureUnit(draft.contentUnit)} onChange={e=>change({contentUnit:e.target.value})}>{units(draft.contentUnit).map(u=><option key={u}>{u}</option>)}</select></label></>}
     </div></fieldset>
     <div className="price-register-preview" role="status">{preview?<><span>{pricePackage({...preview,key:'preview'})}</span><strong>${priceNumber(preview.price)}／{preview.unit}</strong>{draft.estimate&&<small>成本採高估價：${priceNumber(normalizeRecipePurchase(preview.purchase,preview.unit).costPrice??preview.price)}／{preview.unit}</small>}</>:<span>{previewError}</span>}</div>
     {recipeUnit(draft.purchaseUnit)==='ml'&&recipeUnit(draft.unit)==='g'&&<p className="recipe-muted">容量與重量需填實際換算量；系統不預設 1L＝1000g。</p>}

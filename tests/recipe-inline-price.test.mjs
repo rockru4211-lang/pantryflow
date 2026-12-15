@@ -1,3 +1,4 @@
+import * as measure from '../lib/measure-unit.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -6,7 +7,7 @@ import ts from 'typescript';
 import React from 'react';
 import * as costing from '../lib/recipe-cost.ts';
 import * as pricing from '../lib/recipe-price-draft.ts';
-const scope={React,exports:{},require:name=>name.endsWith('recipe-cost')?costing:pricing,Intl};
+const scope={React,exports:{},require:name=>name==='@/lib/measure-unit'?measure:name.endsWith('recipe-cost')?costing:pricing,Intl};
 runInNewContext(ts.transpileModule(readFileSync(new URL('../app/pilot/recipe-inline-price.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText,scope);
 function field(amount,amountEdited=false){
  const writes=[],draft={amount,amountEdited,rawAmount:amount,unit:'g',content:'',contentUnit:'g',source:'食譜紀錄',date:'2026-10-19'};

@@ -1,3 +1,4 @@
+import {measureUnit} from '../lib/measure-unit.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -12,7 +13,7 @@ const fn=ast.statements.find(n=>ts.isFunctionDeclaration(n));
 const code=ts.transpileModule(fn.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
 const nodes=n=>Array.isArray(n)?n.flatMap(nodes):n&&typeof n==='object'?[n,...nodes(n.props?.children)]:[];
 function harness(initial=''){
- let value=initial,emptyUnit='克';const scope={React,exports:{},formatPurchaseSpecification,useState:()=>[emptyUnit,v=>emptyUnit=v]};runInNewContext(code,scope);
+ let value=initial,emptyUnit='克';const scope={React,exports:{},measureUnit,formatPurchaseSpecification,useState:()=>[emptyUnit,v=>emptyUnit=v]};runInNewContext(code,scope);
  const render=()=>scope.exports.default({value,unit:'包',label:'包裝內容',onChange:v=>value=v});
  return {get value(){return value;},field:label=>nodes(render()).find(n=>n.props?.['aria-label']===label)};
 }

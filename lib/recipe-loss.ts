@@ -1,3 +1,4 @@
+import {measureUnit} from './measure-unit.ts';
 import {recipeEdibleFactor,recipeEdibleRate,type RecipeLine} from './recipe-model.ts';
 
 export function recipeLossPercent(line:RecipeLine):number|null{
@@ -20,8 +21,8 @@ export function recipeLossPatch(mode:'percent'|'edible'|'weight',percent:string,
   if(!Number.isFinite(edible)||edible<=0||edible>100)throw Error('可食用率請填大於 0 至 100 的數字。');
   rate=edible/100;
  }else{
-  const factors:Record<string,number>={g:1,kg:1000,'台斤':600};
-  const before=numeric(gross)*factors[grossUnit],after=numeric(net)*factors[netUnit];
+  const factors:Record<string,number>={'克':1,'公斤':1000,'台斤':600,'台兩':37.5};
+  const before=numeric(gross)*factors[measureUnit(grossUnit)],after=numeric(net)*factors[measureUnit(netUnit)];
   if(!Number.isFinite(before)||!Number.isFinite(after)||before<=0||after<=0||after>before)throw Error('重量需大於 0，且可食用重量不能超過原料重量。');
   rate=after/before;
  }

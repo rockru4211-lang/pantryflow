@@ -1,3 +1,4 @@
+import {measureUnit} from './measure-unit.ts';
 export type SupplierProfile={id:string;name:string;supplier_code?:string;supplier_category?:string;contact_name?:string|null;phone?:string|null;delivery_note?:string|null;order_method?:string|null;order_url?:string|null;cutoff_time?:string|null;order_note?:string|null;aliases?:string[];is_active:boolean;updated_at:string};
 export type SupplierProduct={id:string;name:string;specification:string|null;base_unit:string;current_supplier_id:string|null;is_active:boolean;primary_category?:string;category_revision?:number};
 export type SupplierReceiptLine={handling?:string;batch_id:string;row_key:string;product_id:string|null;product_name:string;source_product?:string;supplier_name:string;specification:string;unit:string;unit_price:number|null;quantity:number|null;receipt_date:string|null;uploaded_at:string;status:string;review_allowed:boolean;source_kind?:string;source_month?:string;tax_basis?:string;price_valid?:boolean;source_file?:string;source_location?:string;source_issues?:{field:string;reason:string;deferred:boolean}[]};
@@ -28,7 +29,7 @@ export function supplierReceiptDate(value:string|null){
 export type SupplierPriceItem={key:string;productId:string|null;name:string;specification:string;unit:string;history:SupplierReceiptLine[];latest:number|null;previous:number|null;change:number|null;percent:number|null;pending:number;ambiguous:boolean;category:string;categoryRevision:number;referenceOnly?:boolean;previousSource?:SupplierReceiptLine;latestSource?:SupplierReceiptLine};
 export function supplierPriceItems(supplier:SupplierProfile,products:SupplierProduct[],lines:SupplierReceiptLine[],suppliers:SupplierProfile[],month?:string):SupplierPriceItem[]{
  const groups=new Map<string,SupplierPriceItem>();
- const ensure=(id:string|null,name:string,spec:string,unit:string)=>{const key=JSON.stringify([id||supplierNameKey(name),supplierNameKey(spec),priceUnit(unit)]);let item=groups.get(key);if(!item){item={key,productId:id,name,specification:spec,unit,history:[],latest:null,previous:null,change:null,percent:null,pending:0,ambiguous:false,category:products.find(p=>p.id===id)?.primary_category||'待分類',categoryRevision:products.find(p=>p.id===id)?.category_revision||0};groups.set(key,item);}return item;};
+ const ensure=(id:string|null,name:string,spec:string,unit:string)=>{const key=JSON.stringify([id||supplierNameKey(name),supplierNameKey(spec),priceUnit(unit)]);let item=groups.get(key);if(!item){item={key,productId:id,name,specification:spec,unit:measureUnit(unit),history:[],latest:null,previous:null,change:null,percent:null,pending:0,ambiguous:false,category:products.find(p=>p.id===id)?.primary_category||'待分類',categoryRevision:products.find(p=>p.id===id)?.category_revision||0};groups.set(key,item);}return item;};
  for(const line of lines.filter(l=>!['FREIGHT','CUSTODY_RELEASE'].includes(l.handling||''))){if(supplierForLine(suppliers,line)?.id!==supplier.id)continue;ensure(line.product_id,line.product_name,line.specification,line.unit).history.push(line);}
  for(const product of products){if(product.current_supplier_id!==supplier.id||!product.is_active)continue;if([...groups.values()].some(item=>item.productId===product.id))continue;ensure(product.id,product.name,product.specification||'未提供',product.base_unit);}
  for(const item of groups.values()){
@@ -59,6 +60,6 @@ export function supplierPriceItems(supplier:SupplierProfile,products:SupplierPro
  return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant'));
 }
 
-export function priceUnit(value:string){const key=supplierNameKey(value);return ({kg:'公斤',g:'克',l:'公升',ml:'毫升',台斤:'斤'} as Record<string,string>)[key]||key;}
+export function priceUnit(value:string){return supplierNameKey(measureUnit(value));}
 export function priorPriceMonth(month:string){const [year,m]=month.split('-').map(Number);return `${m===1?year-1:year}-${String(m===1?12:m-1).padStart(2,'0')}`;}
 export function supplierPriceLabel(item:SupplierPriceItem){if(item.ambiguous)return '同日價格待確認';if(item.referenceOnly)return '稅別待確認';if(item.latest===null||item.previous===null)return '無可比資料';if(item.change===null)return '無可比資料';if(item.change===0)return '無異動';return `${item.change>0?'↑':'↓'} NT$ ${Math.abs(item.change).toLocaleString('zh-TW')}${item.percent===null?'':`（${Math.abs(item.percent)}%）`}`;}

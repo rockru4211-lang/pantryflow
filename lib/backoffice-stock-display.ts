@@ -80,7 +80,7 @@ export function groupStockRows<T>(items:T[],groupOf:(item:T)=>{supplier:string;c
 }
 
 const stockMeasureAbbreviations:Record<string,string>={
- g:'g',克:'g',公克:'g',kg:'kg',公斤:'kg',ml:'ml',毫升:'ml',l:'L',公升:'L',斤:'斤',台斤:'台斤',臺斤:'台斤',
+ g:'g',克:'g',公克:'g',kg:'kg',公斤:'kg',ml:'ml',毫升:'ml',l:'L',公升:'L',斤:'台斤',台斤:'台斤',臺斤:'台斤',兩:'台兩',台兩:'台兩',臺兩:'台兩',
 };
 
 export function stockPackageSpecification(specification?:string|null,packageUnit?:string|null){

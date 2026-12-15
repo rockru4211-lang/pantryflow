@@ -1,4 +1,5 @@
 'use client';
+import {measureUnit} from '@/lib/measure-unit';
 
 import {CatalogDialog,type Selection} from './catalog-actions';
 import {Fragment,useState} from 'react';
@@ -121,7 +122,7 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
     return {
      物料編號:r.item_code||'',供應商:r.supplier_name,貨單品名:r.item_name,顯示品名:itemName(r),
      [storeName?storeName+' 門市別名':'門市別名']:r.store_alias||'',分類:r.category,規格:r.specification,
-     進貨單位:r.purchase_unit,最新進價:r.listed_price,進貨日期:r.listed_purchase_date||'',
+     進貨單位:measureUnit(r.purchase_unit),最新進價:r.listed_price,進貨日期:r.listed_purchase_date||'',
      每進貨單位換算量:r.cost_amount??null,最小單位:r.cost_unit||'',最小單價:cost,
      換算狀態:!r.purchase_unit?'待補進貨單位':!r.cost_amount?'待換算':cost===null?'待補進價':'已換算',
      '單杯量（ml）':r.glass_ml??null,單杯成本:cost!=null&&r.glass_ml?cost*r.glass_ml:null,
@@ -173,8 +174,8 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
       {row.display_name&&row.display_name!==row.item_name&&<small className="purchase-baseline-detail">貨單品名 {row.item_name}</small>}
       {substitute&&<small className="purchase-baseline-detail">替代品 {itemName(substitute)} · {substitute.supplier_name}{substitute.archived?'（已移至歷史）':''}</small>}
      </td>
-     <td className="purchase-baseline-price">{row.listed_price===null?'待補':money.format(row.listed_price)}<small>／{row.purchase_unit||'待補'}</small></td>
-     <td>{unitEdit&&!row.glass_ml&&row.can_manage&&row.purchase_unit?<div style={{display:'flex',alignItems:'center',gap:4}}>1{row.purchase_unit}＝<input disabled={busy} aria-label={itemName(row)+'換算量'} style={{width:82}} type="number" step="any" value={d.amount} onChange={e=>patch({amount:e.target.value})}/><input disabled={busy} aria-label={itemName(row)+'最小單位'} style={{width:58}} maxLength={12} placeholder="g" value={d.unit} onChange={e=>patch({unit:e.target.value})}/></div>:row.cost_amount?'1 '+row.purchase_unit+'＝'+row.cost_amount+' '+row.cost_unit:<strong className="unit-needed">{row.purchase_unit?'待換算':'先補進貨單位'}</strong>}{row.glass_ml&&<small className="purchase-baseline-detail">單杯 {row.glass_ml} ml · 贈飲 {row.gift_ml} ml</small>}</td>
+     <td className="purchase-baseline-price">{row.listed_price===null?'待補':money.format(row.listed_price)}<small>／{measureUnit(row.purchase_unit)||'待補'}</small></td>
+     <td>{unitEdit&&!row.glass_ml&&row.can_manage&&row.purchase_unit?<div style={{display:'flex',alignItems:'center',gap:4}}>1{measureUnit(row.purchase_unit)}＝<input disabled={busy} aria-label={itemName(row)+'換算量'} style={{width:82}} type="number" step="any" value={d.amount} onChange={e=>patch({amount:e.target.value})}/><input disabled={busy} aria-label={itemName(row)+'最小單位'} style={{width:58}} maxLength={12} placeholder="g" value={d.unit} onChange={e=>patch({unit:e.target.value})}/></div>:row.cost_amount?'1 '+row.purchase_unit+'＝'+row.cost_amount+' '+row.cost_unit:<strong className="unit-needed">{row.purchase_unit?'待換算':'先補進貨單位'}</strong>}{row.glass_ml&&<small className="purchase-baseline-detail">單杯 {row.glass_ml} ml · 贈飲 {row.gift_ml} ml</small>}</td>
      <td>{cost===null?'—':'$'+cost.toLocaleString('zh-TW',{maximumFractionDigits:8})+'/'+d.unit}{row.glass_ml&&row.gift_ml&&cost!==null&&<small className="purchase-baseline-detail">單杯 {money.format(cost*row.glass_ml)}<br/>贈飲 {money.format(cost*row.gift_ml)}</small>}</td><td>{row.listed_purchase_date||'—'}</td>
      {manageable&&<td>{row.can_manage&&<RecipeRowMenu label={`${itemName(row)} 的操作`}>
       {archived?<button type="button" onClick={()=>open(row,'restore')}>恢復使用</button>:<>
@@ -197,7 +198,7 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
     <datalist id="new-price-suppliers">{suppliers.map(name=><option key={name} value={name}/>)}</datalist>
     <label>規格（選填）<input maxLength={500} disabled={busy} value={newItem.specification} onChange={event=>updateNewItem({...newItem,specification:event.target.value})}/></label>
     <label>進貨單位（選填）<input maxLength={80} disabled={busy} value={newItem.purchase_unit} onChange={event=>updateNewItem({...newItem,purchase_unit:event.target.value})}/></label>
-    {similarItems.length>0&&<div role="status"><strong>已有同名品項，請核對規格</strong><ul>{similarItems.map(row=><li key={row.source_row}>{[row.item_code,row.item_name,row.specification,row.purchase_unit,row.archived?'歷史紀錄':'使用中'].filter(Boolean).join(' · ')}</li>)}</ul></div>}
+    {similarItems.length>0&&<div role="status"><strong>已有同名品項，請核對規格</strong><ul>{similarItems.map(row=><li key={row.source_row}>{[row.item_code,row.item_name,row.specification,measureUnit(row.purchase_unit),row.archived?'歷史紀錄':'使用中'].filter(Boolean).join(' · ')}</li>)}</ul></div>}
     <small>品號由系統產生，兩店共用。未有進貨價時顯示待補。</small>
     {createError&&<p role="alert">{createError}</p>}
     <footer className="ingredient-compact-footer"><button type="button" disabled={busy} onClick={()=>setNewItem(null)}>取消</button><button type="submit" className="price-add" disabled={busy||!newItem.item_name.trim()}>{busy?'儲存中…':'新增品項'}</button></footer>
@@ -220,7 +221,7 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
     {editor.action==='substitute'&&<>
      <label>搜尋替代品<input type="search" data-initial-focus value={replacementQuery} onChange={event=>setReplacementQuery(event.target.value)}/></label>
      <label>替代品<select value={replacement} onChange={event=>setReplacement(event.target.value)}>
-      <option value="">無替代品</option>{replacementOptions.map(row=><option key={row.source_row} value={row.source_row}>{[itemName(row),row.supplier_name,row.specification,row.purchase_unit,row.item_code].filter(Boolean).join(' · ')}</option>)}
+      <option value="">無替代品</option>{replacementOptions.map(row=><option key={row.source_row} value={row.source_row}>{[itemName(row),row.supplier_name,row.specification,measureUnit(row.purchase_unit),row.item_code].filter(Boolean).join(' · ')}</option>)}
      </select></label>
     </>}
     {editor.action==='archive'&&<p>此品項會從兩店共用的「使用中」移至「歷史紀錄」，可隨時恢復。</p>}

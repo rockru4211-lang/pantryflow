@@ -1,3 +1,4 @@
+import * as measure from '../lib/measure-unit.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -21,7 +22,7 @@ function harness(storage=new Map(),initialProps={}){
  const rescues=[];
  const pricingScope={exports:{},require:()=>costing};runInNewContext(compile(readFileSync(new URL('../lib/recipe-price-draft.ts',import.meta.url),'utf8')),pricingScope);
  const modules={'@/lib/catalog-quick-pick':quick,'./recipe-ingredient-quick-pick':{default:props=>React.createElement('input',{'aria-label':props.label,value:props.name,readOnly:true})},'@/lib/draft-download':{downloadDraftRecovery:value=>rescues.push(value)},'@/lib/recipe-display':display,'react':react,'lucide-react':icons,'@/lib/recipe-cost':costing,'@/lib/recipe-loss':loss,'./recipe-loss-control':{default:()=>null},'@/lib/recipe-attachment':attachment,'@/lib/recipe-price-draft':pricingScope.exports,'./recipe-inline-price':{recipeInputUnits:['g','公斤','台斤','ml','L','顆','片','份','包','桶','瓶','盒','卷'],default:props=>React.createElement('input',{'aria-label':props.line.name+'成本單價'})},'./recipe-modal':{default:props=>React.createElement('dialog',{'aria-label':props.title,open:true},props.children)},'./recipe-price-lookup':{default:()=>null},'./recipe-price-editor':{default:()=>null,recipeUnitMoney:value=>`NT$ ${value.toFixed(4)}`}};
- const load=path=>{const scope={React,exports:{},localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},crypto:{randomUUID},require:name=>modules[name],requestAnimationFrame:()=>{}};runInNewContext(compile(readFileSync(new URL(path,import.meta.url),'utf8')),scope);return scope.exports;};
+ const load=path=>{const scope={React,exports:{},localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},crypto:{randomUUID},require:name=>name==='@/lib/measure-unit'?measure:modules[name],requestAnimationFrame:()=>{}};runInNewContext(compile(readFileSync(new URL(path,import.meta.url),'utf8')),scope);return scope.exports;};
  modules['./recipe-editor-core']=load('../app/pilot/recipe-editor-core.tsx');const editor=load('../app/pilot/recipe-editor.tsx');
  const render=()=>{cursor=0;const wrapper=editor.default(props);tree=wrapper.type(wrapper.props);return tree;};
  function nodes(predicate){const found=[];function visit(n){if(Array.isArray(n))return n.forEach(visit);if(!React.isValidElement(n))return;if(predicate(n))found.push(n);visit(n.props.children);}visit(tree);return found;}
@@ -58,7 +59,7 @@ test('unreferenced source components remain tabs without adding usage or costs',
  assert.deepEqual(h.nodes(n=>n.props.role==='tab').map(n=>n.props['aria-label']),['醬底','醬汁','麵包']);h.click('麵包');
  assert.equal(JSON.stringify(h.props.document),before);assert.equal(costing.recipeCost(h.props.document,h.props.workspace).total,total);assert.ok(h.button('加入主配方並設定用量'));
 });
-test('changing a usage unit preserves the entered quantity',()=>{const h=harness();h.props.embedded=true;h.render();const select=h.nodes(n=>n.type==='select'&&String(n.props['aria-label']).startsWith('洋蔥')&&n.props.value==='g')[0];assert.ok(select);select.props.onChange({target:{value:'卷'}});h.render();assert.equal(h.props.document.lines[0].quantity,'1000');assert.equal(h.props.document.lines[0].unit,'卷');h.fill('洋蔥用量','2');assert.equal(h.props.document.lines[0].quantity,'2');});
+test('changing a usage unit preserves the entered quantity',()=>{const h=harness();h.props.embedded=true;h.render();const select=h.nodes(n=>n.type==='select'&&String(n.props['aria-label']).startsWith('洋蔥')&&n.props.value==='克')[0];assert.ok(select);select.props.onChange({target:{value:'卷'}});h.render();assert.equal(h.props.document.lines[0].quantity,'1000');assert.equal(h.props.document.lines[0].unit,'卷');h.fill('洋蔥用量','2');assert.equal(h.props.document.lines[0].quantity,'2');});
 test('changing ingredient identity clears transferred price snapshots rather than reusing another item cost',()=>{const h=harness();h.props.embedded=true;h.props.document.lines[0].transfer_prices=[];h.props.document.lines[0].transfer_price_at='2026-10-02T01:00:00Z';h.render();h.fill('第1項食材名稱','海鹽');assert.equal(h.props.document.lines[0].transfer_prices,undefined);assert.equal(h.props.document.lines[0].transfer_price_at,undefined);});
 
 const priceDraft={amount:'80',rawAmount:null,unit:'公斤',content:'',contentUnit:'g',source:'手動補價',date:'2026-10-05'};

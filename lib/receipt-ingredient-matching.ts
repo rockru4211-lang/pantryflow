@@ -1,3 +1,4 @@
+import {measureUnit} from './measure-unit.ts';
 import {canonicalIngredient,canonicalIngredientGroups} from './ingredient-identity.ts';
 import {parsePurchaseSpecification} from './purchase-specification.ts';
 import {recipeFactor,recipeUnit} from './recipe-model.ts';
@@ -15,7 +16,13 @@ export function receiptIngredientOptions(catalog:IngredientMatching){
 }
 function receiptCanonical(catalog:IngredientMatching,id:string){const row=catalog.ingredients.find(i=>i.id===id);return row?canonicalIngredient(catalog.ingredients,row):null;}
 
-export function bindingFor(catalog:IngredientMatching,supplier:string,line:Line){return catalog.bindings.find(b=>matchText(b.supplier)===matchText(supplier)&&matchText(b.name)===matchText(line.supplier_item_name||line.product_name)&&matchText(b.unit)===matchText(line.supplier_item_unit??line.unit)&&matchText(b.specification)===matchText(line.supplier_item_specification??line.specification));}
+const unitKey=(v:string)=>matchText(measureUnit(v));
+export function bindingFor(catalog:IngredientMatching,supplier:string,line:Line){
+ const raw=line.supplier_item_unit??line.unit;
+ const candidates=catalog.bindings.filter(b=>matchText(b.supplier)===matchText(supplier)&&matchText(b.name)===matchText(line.supplier_item_name||line.product_name)&&unitKey(b.unit)===unitKey(raw)&&matchText(b.specification)===matchText(line.supplier_item_specification??line.specification));
+ const exact=candidates.find(b=>matchText(b.unit)===matchText(raw));
+ return exact??(candidates.length===1?candidates[0]:undefined);
+}
 
 function packageKey(value:string){
  const spec=parsePurchaseSpecification(value);
@@ -26,8 +33,8 @@ function packageKey(value:string){
 function namedPurchaseBasis(name:string,unit:string,specification:string){
  const label=ingredientLabel(name);
  const suffix=label.match(/\s*(?:·\s*|[(（]\s*)?(\d+(?:\.\d+)?)\s*(公斤|公克|克|kg|g|k|毫升|公升|ml|cc|l)(?:\s*\/\s*(包|袋|瓶|罐|盒|桶|箱))?\s*[)）]?$/iu);
- const outer=matchText(unit);
- const printedOuter=suffix?.[3]||'';
+ const outer=unitKey(unit);
+ const printedOuter=unitKey(suffix?.[3]||'');
  if(outer&&printedOuter&&outer!==printedOuter)return null;
  const printed=suffix?packageKey(suffix[1]+(suffix[2].toLowerCase()==='k'?'kg':suffix[2])):'';
  const declared=specification?packageKey(specification):'';
@@ -50,13 +57,13 @@ function sameNamedPurchase(ingredient:MatchIngredient,query:string,line:Line,nam
 
 export function sameReviewedReceiptName(item:MatchIngredient,name:string,unit:string,specification:string){
  if(!item.reviewed_name||![item.reviewed_name,...(item.reviewed_aliases||[])].some(alias=>compactText(alias)===compactText(name)))return false;
- if(unit&&![item.unit,item.purchase?.unit||''].some(value=>matchText(value)===matchText(unit)))return false;
+ if(unit&&![item.unit,item.purchase?.unit||''].some(value=>unitKey(value)===unitKey(unit)))return false;
  const content=item.purchase?.content_quantity;
  return !content||!specification||packageKey(specification)===packageKey(`${content}${item.purchase?.content_unit||''}`);
 }
 
 function samePurchaseBasis(binding:IngredientBinding,line:Line){
- return matchText(binding.unit)===matchText(line.supplier_item_unit??line.unit)
+ return unitKey(binding.unit)===unitKey(line.supplier_item_unit??line.unit)
   &&packageKey(binding.specification)===packageKey(line.supplier_item_specification??line.specification);
 }
 
@@ -87,9 +94,9 @@ export function matchReceiptIngredient(catalog:IngredientMatching,supplier:strin
  if(line.ingredient_id===null)return null;
  if(line.ingredient_id)return receiptCanonical(catalog,line.ingredient_id);
  const remembered=supplierAliasMatch(catalog,supplier,line);if(remembered!==undefined)return remembered;
- const name=matchText(line.product_name),unit=matchText(line.unit);
+ const name=matchText(line.product_name),unit=unitKey(line.unit);
  const hits=catalog.ingredients.filter(i=>!i.archived&&[ingredientLabel(i.name),...i.aliases,...(i.reviewed_aliases||[])].some(n=>matchText(n)===name)
-  &&(!unit||[i.unit,i.purchase?.unit||''].some(u=>matchText(u)===unit))
+  &&(!unit||[i.unit,i.purchase?.unit||''].some(u=>unitKey(u)===unit))
   &&(!line.specification||!i.purchase?.content_quantity||packageKey(line.specification)===packageKey(`${i.purchase.content_quantity}${i.purchase.content_unit||''}`)));
  const roots=[...new Map(hits.map(i=>{const root=canonicalIngredient(catalog.ingredients,i);return [root.id,root] as const;})).values()];
  return roots.length===1?roots[0]:null;

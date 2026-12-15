@@ -1,3 +1,4 @@
+import * as measure from '../lib/measure-unit.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -11,7 +12,7 @@ function harness(line={id:'b',name:'牛肉',quantity:'300',unit:'g'}){
  const props={line,notes:'',disabled:false,view:null,onViewChange:view=>{if(props.view!==view)states=[];props.view=view;},onChange:patch=>{changes.push(patch);props.line={...props.line,...patch};},onRemove:()=>{props.removed=true;}};
  const react={...React,useRef:()=>({current:null}),useState(initial){const i=cursor++;if(!(i in states))states[i]=initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];}};
  const source=ts.transpileModule(readFileSync(new URL('../app/pilot/recipe-loss-control.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,target:ts.ScriptTarget.ES2022}}).outputText;
- const scope={React,exports:{},require:name=>name==='react'?react:name==='@/lib/recipe-model'?model:loss};runInNewContext(source,scope);
+ const scope={React,exports:{},require:name=>name==='react'?react:name==='@/lib/recipe-model'?model:name==='@/lib/measure-unit'?measure:loss};runInNewContext(source,scope);
  const render=()=>{cursor=0;tree=scope.exports.default(props);};
  const text=n=>Array.isArray(n)?n.map(text).join(''):React.isValidElement(n)?text(n.props.children):n==null||typeof n==='boolean'?'':String(n);
  const find=predicate=>{let found;const visit=n=>{if(Array.isArray(n))return n.forEach(visit);if(!React.isValidElement(n))return;if(predicate(n))found=n;visit(n.props.children);};visit(tree);return found;};

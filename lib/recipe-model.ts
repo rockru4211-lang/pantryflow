@@ -1,3 +1,4 @@
+import {measureUnit} from './measure-unit.ts';
 export type RecipeLossSetting={mode:'percent'|'edible'|'weight'|'included';value?:string;gross?:string;net?:string;grossUnit?:string;netUnit?:string};
 export type RecipeLine={id:string;name:string;quantity:string;unit:string;product_id?:string;ingredient_id?:string;recipe_id?:string;cost_revision?:string;note?:string;edible_rate?:string;quantity_basis?:'gross'|'net';loss_setting?:RecipeLossSetting|null};
 export type RecipeDocument={size_base_line_id?:string;source_cost_per_portion?:number|null;category?:string;source_category?:string;source_status?:string[];source_sheet_hidden?:boolean;season?:string;lifecycle?:'unused'|'unset'|'ready'|'serving'|'research'|'reserve'|'archived'|'menu';menu_ids?:string[];derived_from?:string;derived_revision?:number;name:string;kind:'dish'|'prep';yield:string;unit:string;lines:RecipeLine[];notes:string;photo?:string;source_name?:string;source_url?:string;source_import_id?:string;source_section_order?:string[];source_section_index?:number;source_section_name?:string;component_order?:string[];portion_quantity?:string;portion_unit?:string};
@@ -12,8 +13,8 @@ export function recipeDisplayName(doc:RecipeDocument){
  const name=doc.kind==='dish'&&/^(出餐|成品|出餐菜色)$/.test(doc.name.trim())&&doc.source_name?.trim()?doc.source_name.trim():doc.name;
  return name.replace(/^(?:【(?:原表隱藏|舊菜|原表隱藏[、＋+／/]舊菜)】\s*)+/, '');
 }
-export function recipeUnit(unit:string){const u=unit.trim().toLowerCase();return ['g','kg','公克','克','公斤','斤','台斤','臺斤'].includes(u)?'g':['ml','l','毫升','公升'].includes(u)?'ml':['顆','個','pc','pcs'].includes(u)?'顆':u==='box'?'盒':u;}
-export function recipeFactor(unit:string){const u=unit.trim().toLowerCase();return ['kg','公斤','l','公升'].includes(u)?1000:['斤','台斤','臺斤'].includes(u)?600:1;}
+export function recipeUnit(unit:string){const u=measureUnit(unit).toLowerCase();return ['克','公斤','台斤','台兩'].includes(u)?'g':['ml','公升'].includes(u)?'ml':['顆','個','pc','pcs'].includes(u)?'顆':u==='box'?'盒':u;}
+export function recipeFactor(unit:string){const u=measureUnit(unit);return ['公斤','公升'].includes(u)?1000:u==='台斤'?600:u==='台兩'?37.5:1;}
 export type RecipeSize={id:string;oz:number;label:string;range:string;line:RecipeLine};
 // Only standalone size headings are alternatives; names such as "牛排醬 8oz" stay ingredients.
 export function recipeSizes(doc:RecipeDocument):RecipeSize[]{
@@ -271,7 +272,7 @@ export function recipePurchaseUnitAmount(price:RecipePrice):number{
 export function recipeSourceCount(line:RecipeLine,sourceText:string){
  const named=recipeCountHint(line.name),baseName=(named?.name||line.name).replace(/\s+/g,'');
  const matches=sourceText.split(/\n/).flatMap(raw=>{
-  const m=raw.trim().match(/^(.+?)\s*([\d]+(?:\.\d+)?)\s*(kg|g|公克|公斤|克|台斤|臺斤|斤|ml|l|公升|毫升)\s*[(（]\s*([\d]+(?:\.\d+)?)\s*(顆|個|pcs?|片|份|包|瓶|盒)\s*[)）]\s*$/i);
+  const m=raw.trim().match(/^(.+?)\s*([\d]+(?:\.\d+)?)\s*(kg|g|公克|公斤|克|台斤|臺斤|斤|台兩|臺兩|兩|ml|l|公升|升|毫升)\s*[(（]\s*([\d]+(?:\.\d+)?)\s*(顆|個|pcs?|片|份|包|瓶|盒)\s*[)）]\s*$/i);
   return m&&m[1].replace(/\s+/g,'')===baseName?[{name:m[1].trim(),amount:Number(m[2]),amountUnit:m[3],quantity:m[4],unit:recipeUnit(m[5])}]:[];
  });
  if(matches.length){
@@ -287,7 +288,7 @@ export function recipeSourceCount(line:RecipeLine,sourceText:string){
 // Notes describe a costing equivalence. They never replace the recipe quantity.
 export type RecipeNoteBasis={quantity:number;unit:string;count:number;countUnit:string};
 export function recipeNoteBasis(line:RecipeLine,sourceText=''):RecipeNoteBasis|null{
- const pattern=/^([\d]+(?:\.\d+)?)\s*(kg|g|公克|公斤|克|台斤|臺斤|斤|ml|l|公升|毫升)\s*(?:[（(]\s*|(?:使用|約用|約需|需|用|=|＝)\s*)([\d]+(?:\.\d+)?)\s*(顆|個|pcs?|片)(?:蛋黃|雞蛋|蛋)?\s*[)）]?\s*$/i;
+ const pattern=/^([\d]+(?:\.\d+)?)\s*(kg|g|公克|公斤|克|台斤|臺斤|斤|台兩|臺兩|兩|ml|l|公升|升|毫升)\s*(?:[（(]\s*|(?:使用|約用|約需|需|用|=|＝)\s*)([\d]+(?:\.\d+)?)\s*(顆|個|pcs?|片)(?:蛋黃|雞蛋|蛋)?\s*[)）]?\s*$/i;
  const parse=(text:string):RecipeNoteBasis|null=>{const m=text.trim().match(pattern);return m&&Number(m[1])>0&&Number(m[3])>0?{quantity:Number(m[1]),unit:m[2],count:Number(m[3]),countUnit:recipeUnit(m[4])}:null;};
  if(line.note!==undefined)return parse(line.note);
  const name=(recipeCountHint(line.name)?.name||line.name).replace(/\s+/g,'');

@@ -1,3 +1,4 @@
+import {measureUnit} from './measure-unit.ts';
 import type {ReviewAccount,ReviewDraft} from './receipt-review.ts';
 import {bindingFor,chooseReceiptIngredient,clearReceiptIngredient,ingredientLabel,matchReceiptIngredient,receiptIngredientOptions,similarReceiptItemName,type IngredientMatching} from './receipt-ingredient-matching.ts';
 import {recipeFactor,recipeUnit} from './recipe-model.ts';
@@ -5,6 +6,7 @@ import {parsePurchaseSpecification} from './purchase-specification.ts';
 import {applyReviewCategoryDefaults,changeReviewLine,isFreightName,type ReviewCategoryContext} from './receipt-review.ts';
 import {hasReceiptItemCategory,knownReceiptItemCategory} from './receipt-categories.ts';
 import {supplierCategory} from './supplier-categories.ts';
+export {measureUnit};
 export type SupplierItem={name:string;unit:string;specification:string;price:number|null;date:string;supplier?:string;category?:string;confirmed?:true};
 /** Saved history only; never mix removed records or raw, unreviewed OCR. */
 export function supplierItems(rows:ReviewAccount[],supplier:string,currentBatch:string):SupplierItem[]{
@@ -12,10 +14,10 @@ export function supplierItems(rows:ReviewAccount[],supplier:string,currentBatch:
  for(const row of [...rows].filter(r=>!r.receipt_entry_metadata?.skipPrice&&r.batch_id!==currentBatch&&r.record_state==='LIVE'&&(!supplier.trim()||r.supplier_name.trim()===supplier.trim())&&(r.edit_revision>0||r.status==='CHECKED')).sort((a,b)=>(b.receipt_date||'').localeCompare(a.receipt_date||''))){
   const confirmed=!row.pending&&!row.source_changed&&!row.amount_conflict&&row.status!=='RECHECK'&&(row.review_completed||row.reviewed||row.status==='CHECKED');
   for(const line of row.lines){if(!line.product_name.trim()||!line.unit.trim()||line.handling&&line.handling!=='NORMAL')continue;
-   const key=JSON.stringify([row.supplier_name.trim(),line.product_name.trim(),line.unit.trim(),line.specification||'']);
+   const key=JSON.stringify([row.supplier_name.trim(),line.product_name.trim(),measureUnit(line.unit),line.specification||'']);
    const previous=items.get(key);
    if(previous){if(confirmed)previous.confirmed=true;continue;}
-   items.set(key,{name:line.product_name.trim(),unit:line.unit.trim(),specification:line.specification||'',price:line.unit_price,date:row.receipt_date||'',supplier:row.supplier_name,category:line.category,...(confirmed?{confirmed:true as const}:{})});
+   items.set(key,{name:line.product_name.trim(),unit:measureUnit(line.unit),specification:line.specification||'',price:line.unit_price,date:row.receipt_date||'',supplier:row.supplier_name,category:line.category,...(confirmed?{confirmed:true as const}:{})});
   }
  }
  return [...items.values()];
@@ -185,7 +187,7 @@ export function supplierReceiptCategories(original:ReviewAccount,suppliers:Recei
 
 /** Saved unit choices include freight units and exclude raw OCR/test/removed records. */
 export function receiptSavedUnits(rows:ReviewAccount[]){
- return [...new Set(rows.filter(r=>r.record_state==='LIVE'&&(r.edit_revision>0||r.status==='CHECKED')).flatMap(r=>r.lines.map(l=>l.unit.trim())).filter(Boolean))];
+ return [...new Set(rows.filter(r=>r.record_state==='LIVE'&&(r.edit_revision>0||r.status==='CHECKED')).flatMap(r=>r.lines.map(l=>measureUnit(l.unit))).filter(Boolean))];
 }
 
 import type {CustodyReminder} from './custody-reminders';
@@ -205,7 +207,7 @@ export function receiptReleaseOptions(rows:ReviewAccount[],live:CustodyReminder[
   .sort((a,b)=>b.receipt_date!.localeCompare(a.receipt_date!)||(b.edited_at||'').localeCompare(a.edited_at||''))){
   for(const l of [...row.lines].reverse()){
    if(l.handling!=='CUSTODY_RELEASE'||!l.unit||!key(l.product_name).includes(q))continue;
-   const k=JSON.stringify([l.product_name,l.unit,l.specification||''].map(key));
+   const k=JSON.stringify([l.product_name,measureUnit(l.unit),l.specification||''].map(key));
    if(seen.has(k))continue;
    seen.add(k);
    if(l.custody_reminder_id||l.custody_lot_id||!l.custody_remaining||l.custody_remaining<=0)continue;

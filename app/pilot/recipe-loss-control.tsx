@@ -1,4 +1,5 @@
 'use client';
+import {measureUnit} from '@/lib/measure-unit';
 import {useRef,useState} from 'react';
 import {recipeNoteText,type RecipeLine} from '@/lib/recipe-model';
 import {clearRecipeLoss,includedRecipeLoss,recipeLossInput,recipeLossPatch} from '@/lib/recipe-loss';
@@ -36,8 +37,8 @@ export default function RecipeLossControl({line,notes,disabled,view,onViewChange
      <option value="percent">食譜有耗損率</option><option value="edible">食譜有可食用率</option><option value="weight">食譜有進貨重、可食用重</option>
     </select>
     {!included&&(mode==='weight'?<>
-     <label className="recipe-loss-field">進貨總重<span><input aria-label="耗損原料重量" inputMode="decimal" disabled={disabled} value={gross} onChange={e=>setGross(e.target.value)}/><select aria-label="耗損原料重量單位" disabled={disabled} value={grossUnit} onChange={e=>setGrossUnit(e.target.value)}>{['g','kg','台斤'].map(u=><option key={u}>{u}</option>)}</select></span></label>
-     <label className="recipe-loss-field">可食用重<span><input aria-label="耗損可食用重量" inputMode="decimal" disabled={disabled} value={net} onChange={e=>setNet(e.target.value)}/><select aria-label="耗損可食用重量單位" disabled={disabled} value={netUnit} onChange={e=>setNetUnit(e.target.value)}>{['g','kg','台斤'].map(u=><option key={u}>{u}</option>)}</select></span></label>
+     <label className="recipe-loss-field">進貨總重<span><input aria-label="耗損原料重量" inputMode="decimal" disabled={disabled} value={gross} onChange={e=>setGross(e.target.value)}/><select aria-label="耗損原料重量單位" disabled={disabled} value={grossUnit} onChange={e=>setGrossUnit(e.target.value)}>{['g','kg','台斤','台兩'].map(u=><option key={u} value={u}>{measureUnit(u)}</option>)}</select></span></label>
+     <label className="recipe-loss-field">可食用重<span><input aria-label="耗損可食用重量" inputMode="decimal" disabled={disabled} value={net} onChange={e=>setNet(e.target.value)}/><select aria-label="耗損可食用重量單位" disabled={disabled} value={netUnit} onChange={e=>setNetUnit(e.target.value)}>{['g','kg','台斤','台兩'].map(u=><option key={u} value={u}>{measureUnit(u)}</option>)}</select></span></label>
     </>:<label className="recipe-loss-field">{mode==='edible'?'可食用率':'耗損率'}<span><input aria-label={mode==='edible'?'可食用率百分比':'耗損率百分比'} inputMode="decimal" disabled={disabled} placeholder={mode==='edible'?'例如 96':'例如 24'} value={percent} onChange={e=>setPercent(e.target.value)}/>%</span></label>)}
     {preview!==null&&mode==='weight'&&<small>自動換算：耗損 {preview.toLocaleString('zh-TW',{maximumFractionDigits:2})}%</small>}
     <label className="recipe-loss-included"><input type="checkbox" disabled={disabled} checked={included} onChange={e=>{setIncluded(e.target.checked);setError('');}}/>用量已含耗損，不再加算</label>
