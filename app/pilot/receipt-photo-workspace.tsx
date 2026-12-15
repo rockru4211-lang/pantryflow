@@ -8,6 +8,7 @@ import {receiptGroups,receiptError,sha256} from '@/lib/receipt-workflow';
 import {uploadReceiptPhotoGroup} from '@/lib/receipt-photo-upload';
 import ReceiptImage from './receipt-image';
 import ReceiptOriginalDialog from './receipt-original-dialog';
+import ReceiptGallery from './receipt-gallery';
 import type {Json} from '@/lib/database.types';
 import {readReceiptPhotoTasks} from './use-receipt-retake-feed';
 
@@ -101,6 +102,7 @@ export function ReceiptUploadDuplicates({duplicates,onOpen,onDismiss}:{duplicate
 }
 
 export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返回首頁',onBack}:{storeId:string;batchId?:string;returnLabel?:string;onBack:()=>void}){
+ const [gallery,setGallery]=useState(false);
  const [photos,setPhotos]=useState<Photo[]>([]),[same,setSame]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [duplicates,setDuplicates]=useState<(string|null)[]>([]),[originalId,setOriginalId]=useState<string|null>(null);
  const photoRef=useRef<Photo[]>([]),lock=useRef(false),input=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
@@ -123,7 +125,9 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
   }finally{lock.current=false;setBusy(false);}
  }
  if(batchId)return <div className="receipt-photo-page"><button type="button" className="shell-back" onClick={onBack}>{returnLabel}</button><h1>貨單補拍</h1><ReceiptPhotoTasks storeId={storeId} batchId={batchId}/></div>;
- return <div className="receipt-photo-page"><button type="button" className="shell-back" disabled={busy} onClick={onBack}>{returnLabel}</button><h1>進貨上傳</h1><p>拍清楚整張貨單即可，資料由行政核對。</p>
+ return <div className="receipt-photo-page"><button type="button" className="shell-back" disabled={busy} onClick={onBack}>{returnLabel}</button><h1>進貨</h1>
+  <div className="rg-tabs">{["貨單上傳","貨單紀錄"].map((title,i)=><button key={title} type="button" disabled={busy} aria-pressed={gallery===!!i} onClick={()=>setGallery(!!i)}>{title}</button>)}</div>
+  {gallery?<ReceiptGallery key={storeId} storeId={storeId}/>:<><p>拍清楚整張貨單即可，資料由行政核對。</p>
   <input ref={input} type="file" accept={receiptPhotoAccept} multiple hidden aria-label="選取貨單照片" onChange={e=>void select(e.target.files)}/>
   <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="拍攝貨單" onChange={e=>void select(e.target.files)}/>
   <section className="shell-card receipt-photo-picker"><div className="receipt-photo-actions"><button type="button" className="shell-primary" disabled={busy||photos.length>=10} onClick={()=>camera.current?.click()}><Camera size={26}/>拍攝貨單</button><button type="button" className="shell-secondary" disabled={busy||photos.length>=10} onClick={()=>input.current?.click()}><ImagePlus size={26}/>選擇照片</button></div>
@@ -135,6 +139,6 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
   </section>{message&&<p className="shell-note" role="status">{message}</p>}
   <ReceiptUploadDuplicates duplicates={duplicates} onOpen={setOriginalId} onDismiss={()=>setDuplicates([])}/>
   {originalId&&<ReceiptOriginalDialog key={originalId} batchId={originalId} onClose={()=>setOriginalId(null)}/>}
-  <ReceiptPhotoTasks storeId={storeId}/>
+  <ReceiptPhotoTasks storeId={storeId}/></>}
  </div>;
 }

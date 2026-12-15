@@ -1,0 +1,29 @@
+.rg-tabs,.rg-filters,.rg-day header,.rg-strip{display:flex;align-items:center;justify-content:space-between}
+.rg-tabs button,.rg-album button,.rg-view button{border:0;background:none;color:inherit;font:inherit;padding:0;cursor:pointer}
+.rg-tabs{border-bottom:1px solid #ded3c7;margin-bottom:12px}
+.rg-tabs button{flex:1;padding:12px;border-bottom:3px solid transparent}
+.rg-tabs button[aria-pressed=true]{color:#513320;border-color:currentColor;font-weight:700}
+.rg-album{color:#412b20;padding-bottom:30px}
+.rg-filters{gap:5px;margin-bottom:8px}
+.rg-filters button{border:1px solid #ded3c7;border-radius:30px;flex:1;white-space:nowrap;min-height:40px;background:white;font-size:14px}
+.rg-filters button:last-child{flex:1.5}
+.rg-filters button[aria-pressed=true]{background:#5b3b28;color:white}
+.rg-album .rg-refresh{display:flex;gap:5px;align-items:center;font-size:13px;margin-left:auto;padding:8px 2px}
+.rg-day{padding:12px;background:white;border-radius:16px;margin-bottom:12px;box-shadow:0 2px 10px #462b1510}
+.rg-day header{margin-bottom:12px;font-size:15px}
+.rg-day>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 7px}
+.rg-day button{position:relative;text-align:left;min-width:0;font-size:13px}
+.rg-day button>span:last-child{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px}
+.rg-day b{position:absolute;right:3px;top:4px;background:#b42b22;color:white;padding:3px 6px;border-radius:20px;font-size:12px}
+.rg-image{display:grid;place-items:center;width:100%;height:100%;overflow:hidden;background:#efeae3;font-size:12px;border-radius:9px;grid-template:100% / 100%}
+.rg-day .rg-image{height:auto;aspect-ratio:3/4}
+.rg-image img{width:100%;height:100%;object-fit:cover}
+dialog.rg-view[open]{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:100vw;height:100dvh;max-width:none;max-height:none;background:#100f0e;color:white;border:0;padding:max(14px,env(safe-area-inset-top)) 10px max(16px,env(safe-area-inset-bottom));display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto;gap:10px;text-align:center;overscroll-behavior:contain}
+.rg-view .rg-close{position:absolute;top:max(4px,env(safe-area-inset-top));left:4px;padding:12px}
+.rg-stage{overflow:auto;touch-action:pan-x pan-y;overscroll-behavior:contain}
+.rg-view .rg-image{background:#252220}
+.rg-stage .rg-image img{object-fit:contain}
+.rg-strip{overflow:auto;gap:5px;justify-content:flex-start}
+.rg-strip button{flex:none;width:54px;height:66px;padding:2px;border:2px solid transparent;border-radius:10px}
+.rg-strip button[aria-current=true]{border-color:white}
+.rg-view>button:last-child{min-height:38px;font-size:14px}
