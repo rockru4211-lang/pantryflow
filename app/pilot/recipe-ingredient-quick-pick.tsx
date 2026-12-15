@@ -32,7 +32,9 @@ export default function RecipeIngredientQuickPick({storeId,label,name,code,optio
  const choices=query===null?[]:options.flatMap(item=>{
   const row=mapped(item);
   if(row?.archived||!row&&catalog.some(r=>item.ingredient_code&&aliases(r).includes(item.ingredient_code)))return [];
-  return row?[{...item,name:titleOf(row),aliases:[...(item.aliases||[]),...aliases(row),item.name],ingredient_code:row.item_code||item.ingredient_code}]:[item];
+  const officialCode=row?.item_code||item.ingredient_code;
+  if(storeId&&!/^CP-\d+$/.test(officialCode||''))return [];
+  return row?[{...item,name:titleOf(row),aliases:[...(item.aliases||[]),...aliases(row),item.name],ingredient_code:officialCode}]:[item];
  });
  const results=choices.filter(item=>[item.name,item.ingredient_code||'',...(item.aliases||[])].some(value=>recipeIngredientNameKey(value).includes(term))).slice(0,20);
  const canCreate=!!create&&!!term&&!choices.some(item=>[item.name,...(item.aliases||[])].some(value=>recipeIngredientNameKey(value)===term));
