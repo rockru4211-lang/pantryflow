@@ -23,9 +23,9 @@ export default function ReceiptIngredientCell({line,supplier,catalog,editable,di
  const term=query||line.supplier_item_name||line.product_name;
  const candidates=visible?searchReceiptIngredients(catalog,supplier,line,term,60)
   .filter(({ingredient})=>!isHistoricalUsageLabel(ingredientLabel(ingredient.name))):[];
- const options=uniqueCatalogCodes(candidates,({ingredient})=>ingredient.catalog_code).slice(0,20);
+ const options=uniqueCatalogCodes(candidates,({ingredient})=>/^CP-\d+$/.test(ingredient.catalog_code||'')?ingredient.catalog_code:undefined).slice(0,20);
  const name=(line.supplier_item_name||line.product_name).trim();
- const alreadyListed=candidates.some(({ingredient})=>[ingredientLabel(ingredient.name),ingredient.reviewed_name||'',...ingredient.aliases].some(value=>matchText(value)===matchText(name)));
+ const alreadyListed=candidates.some(({ingredient})=>/^CP-\d+$/.test(ingredient.catalog_code||'')&&[ingredientLabel(ingredient.name),ingredient.reviewed_name||'',...ingredient.aliases].some(value=>matchText(value)===matchText(name)));
  const label=matched?.catalog_code?'已對應':matched?'待對應':line.create_ingredient?'將建立':'需選擇';
  return <div className="receipt-ingredient-cell" ref={anchor}>
   {details?<button type="button" disabled={disabled} aria-expanded={open} onClick={()=>setOpen(!open)}>更多 ⌄</button>:<>
