@@ -43,27 +43,6 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  const [priceView,setPriceView]=useState<'current'|'history'>('current');
  const [baseline,setBaseline]=useState<PurchaseBaselineRow[]|null>();
  const [baselineError,setBaselineError]=useState(false);
- const [historyHidden,setHistoryHidden]=useState<string[]>();
- const [showRemoved,setShowRemoved]=useState(false);
- const [historyError,setHistoryError]=useState('');
- const [historyBusy,setHistoryBusy]=useState(false);
- const historyInFlight=useRef(false);
- async function changeHistory(id?:string|string[],hidden?:boolean){
-  if(historyInFlight.current)return false;
-  historyInFlight.current=true;
-  setHistoryBusy(true);setHistoryError('');
-  try{
-   const result=await operationDeadline(signal=>Array.isArray(id)
-    ?supabase.rpc('remove_purchase_history_items' as never,{p_store_id:store.id,p_ingredient_ids:id} as never).abortSignal(signal)
-    :supabase.rpc('purchase_history_visibility' as never,{
-     p_store_id:store.id,...(id?{p_ingredient_id:id,p_hidden:hidden}:{}),
-    } as never).abortSignal(signal));
-   if(result.error||!Array.isArray(result.data))throw result.error||Error('INVALID_HISTORY');
-   setHistoryHidden(result.data as string[]);
-   return true;
-  }catch{setHistoryError(id?'歷史品項變更未確認，請重新同步。':'無法讀取歷史清單狀態。');return false;}
-  finally{historyInFlight.current=false;setHistoryBusy(false);}
- }
  const sharedStore=store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name);
  const loadBaseline=useCallback(async()=>{
   try{
@@ -75,8 +54,8 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
    setBaselineError(false);
   }catch{setBaselineError(true);}
  },[store.id]);
- const hasBaseline=Array.isArray(baseline)&&baseline.length>0;
- const activeBaseline=(baseline??[]).filter(row=>row.archived||/^CP-\d+$/.test(row.item_code||''));
+ const hasBaseline=Array.isArray(baseline);
+ const activeBaseline=(baseline??[]).filter(row=>/^CP-\d+$/.test(row.item_code||''));
  async function saveBaseline(row:PurchaseBaselineRow,action:BaselineAction,values:Record<string,string|number|null>={}){
   const result=await operationDeadline(signal=>supabase.rpc('manage_purchase_catalog_item' as never,{
    p_store_id:store.id,p_row:row.source_row,p_revision:row.revision??0,p_action:action,p_values:values,
@@ -209,25 +188,21 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['codes','編碼管理'],['supply','供應紀錄'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);void reload().catch(()=>{});}}>{label}</button>)}</div>
  <header className="price-hub-heading"><h1>食材價格表 {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1> {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
-  <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void changeHistory();}}>歷史紀錄</button>
+  <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void loadBaseline();}}>歷史紀錄</button>
  </nav>}<button className="recipe-back" onClick={onBack}><ArrowLeft size={16}/>返回首頁</button></header>
  {error&&!syncing&&<div className="recipe-alert" role="alert">{error}{loaded&&'目前保留已顯示的資料與編輯內容。'}<button className="text-button" onClick={()=>void reload().catch(()=>{})}>重新同步</button></div>}
  {tab==='codes'&&<CodeManagement embedded store={store} onBack={onBack} onPrices={()=>setTab('prices')} onRecipes={()=>{}} onProducts={()=>{}}/>}
  {!loaded&&(!error||syncing)&&tab!=='prices'&&tab!=='codes'&&<p role="status">讀取紀錄中…</p>}
  <div hidden={tab!=='supply'}>{loaded&&<SupplyRecords data={catalog} save={save} disabled={!!error}/>}</div>
  {tab==='changes'&&loaded&&<PriceChanges data={catalog}/>}
- {tab==='prices'&&sharedStore&&baseline===undefined&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
+ {tab==='prices'&&sharedStore&&!hasBaseline&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
 
  {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} save={saveBaseline} create={baseline.some(row=>row.can_manage)?createBaseline:undefined} saveUnits={async changes=>{
  const result=await operationDeadline(signal=>supabase.rpc('save_catalog_units' as never,{p_store_id:store.id,p_changes:changes} as never).abortSignal(signal));
  if(result.error||!Array.isArray(result.data))throw Error('換算未儲存');
  setBaseline(result.data as PurchaseBaselineRow[]);
  }}/>}
- {tab==='prices'&&hasBaseline&&priceView==='history'&&baseline.some(row=>row.archived)&&<PurchaseBaselineTable storeId={store.id} onCatalog={setBaseline} rows={baseline} storeName={store.name} archived save={saveBaseline}/>}
- {tab==='prices'&&hasBaseline&&priceView==='history'&&<div className="price-sheet-tabs">
-  <button type="button" disabled={!historyHidden||historyBusy} aria-pressed={showRemoved} onClick={()=>setShowRemoved(value=>!value)}>{showRemoved?'返回歷史清單':'已移除'}</button>
-  {historyError&&<span role="alert">{historyError} <button type="button" onClick={()=>void changeHistory()}>重新同步</button></span>}
- </div>}
- <div hidden={tab!=='prices'||sharedStore&&(baseline===undefined||hasBaseline&&priceView==='current')}>{user&&<IngredientPriceSheet historyVisibility={hasBaseline&&historyHidden?{hidden:new Set(historyHidden),showRemoved,busy:historyBusy,change:(id,hidden)=>void changeHistory(id,hidden),removeSelected:ids=>changeHistory(ids)}:undefined} backoffice={backoffice} countDisplay={countDisplay} posStoreId={store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name)?store.id:undefined} cloudDraft={cloudDraft} key={`${store.id}:${user}`} draftKey={`ingredient-sheet:${store.id}:${user}`} data={catalog} supplierProfiles={supplierProfiles} loaded={loaded} failed={!!error} syncing={syncing} canExport={canExportData(store)} save={save} saveRecipeAlias={saveRecipeAlias} registerLeave={registerLeave}/>}</div>
+ {tab==='prices'&&hasBaseline&&priceView==='history'&&<PurchaseBaselineTable storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} archived save={saveBaseline}/>}
+ {!sharedStore&&<div hidden={tab!=='prices'}>{user&&<IngredientPriceSheet backoffice={backoffice} countDisplay={countDisplay} posStoreId={store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name)?store.id:undefined} cloudDraft={cloudDraft} key={`${store.id}:${user}`} draftKey={`ingredient-sheet:${store.id}:${user}`} data={catalog} supplierProfiles={supplierProfiles} loaded={loaded} failed={!!error} syncing={syncing} canExport={canExportData(store)} save={save} saveRecipeAlias={saveRecipeAlias} registerLeave={registerLeave}/>}</div>}
  </div></div>;
 }
