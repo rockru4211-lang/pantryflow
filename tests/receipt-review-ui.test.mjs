@@ -12,7 +12,7 @@ const ast=ts.createSourceFile('x.tsx',source,ts.ScriptTarget.Latest,true,ts.Scri
 const code=ts.transpileModule(fn.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
 const row={batch_id:'a',supplier_name:'甲',receipt_date:'2026-09-01',document_number:'A',net:100,tax:5,total:105,adjustment:0,adjustment_note:'',note:'',revision:4,source_fingerprint:'version',can_edit:true,record_state:'LIVE',pending:false,status:'CHECKED',lines:[{row_key:'line-1',product_name:'麵粉',specification:'',quantity:2,unit:'包',unit_price:50,subtotal:100,category:'食材',note:''}],documents:[]};
 function nodes(t){return Array.isArray(t)?t.flatMap(nodes):t&&typeof t==='object'?[t,...nodes(t.props?.children)]:[];}function text(n){return typeof n==='string'||typeof n==='number'?String(n):Array.isArray(n)?n.map(text).join(''):n?.props?text(n.props.children):'';}
-function harness(props={}){const states=[],refs=[],calls=[],saved=[],added=[],created=[],effects=[];let si=0,ri=0,id=0,fail=false,fresh=row,readRows=null,supplierRows=[],supplierEditable=false,custodyRows=[],sharedRows=[],matching={ingredients:[],bindings:[]};const scope={CatalogMenu:"CatalogMenu",CatalogDialog:"CatalogDialog",...quickHelpers,...sourceAge,WorkDayPicker:"WorkDayPicker",Fragment:React.Fragment,...categories,...matchingHelpers,SUPPLIER_CATEGORIES,supplierCategory,ReceiptStoreField:()=>null,ReceiptEntryMore:()=>null,readScopedReceiptAccounts:async()=>readRows||[fresh],receiptRead:async()=>({data:{fields:[],suppliers:supplierRows,editable:supplierEditable}}),readIngredientMatching:async()=>matching,readSharedReceiptProducts:async()=>sharedRows,receiptReadError:()=>'讀取失敗',createReceiptSupplier:async(store,name,id,category)=>{created.push({store,name,id,category});if(fail)throw Error('NETWORK');return {id:'new-supplier',name,is_active:true,supplier_category:category};},ReceiptPackageInput:()=>null,UnitSelect:()=>null,costingUnits:['公斤','台斤','瓶','包'],useCustodyReminders:()=>({rows:custodyRows,tags:[],error:''}),ReceiptReminderBadge:()=>null,exports:{},React,beginReceiptManualReview:async()=>'manual-run',addReceiptDraftRow:async(s,b,r,id)=>{added.push({s,b,r,id});if(fail)throw Error('NETWORK');return id;},...h,...history,...custody,...workflow,accountMoney,ReceiptHandlingFields:()=>null,ReceiptSourceViewer:()=>null,ReceiptRetakeDialog:()=>null,AbortController,crypto:{randomUUID:()=>String(++id)},Event,removeDuplicateReceipt:props.removeDuplicateReceipt,window:{confirm:props.confirm||(()=>false),dispatchEvent:()=>{}},useState:x=>{const i=si++;if(!(i in states))states[i]=typeof x==='function'?x():x;return [states[i],v=>states[i]=typeof v==='function'?v(states[i]):v];},useRef:x=>{const i=ri++;return refs[i]||(refs[i]={current:x});},useEffect(fn){effects.push(fn);},useLayoutEffect:fn=>fn(),useCallback:fn=>fn,createReceiptSamePhoto:async(s,b,d,r)=>{calls.push({s,b,d,r});if(fail)throw Error('NETWORK');return {source_account:row,account:{...row,batch_id:'child',lines:[],supplier_name:''}};},correctReceiptStore:async(s,b,t,d,r)=>{calls.push({s,b,t,d,r});if(fail)throw Error('NETWORK');return {...row,moved_to_store_id:t};},saveReceiptReview:async(s,b,d,r)=>{calls.push({s,b,d,r});if(fail)throw Error('NETWORK');return {...row,receipt_categories:d.receipt_categories??row.receipt_categories,edit_revision:1,review_completed:d.review_completed===true,status:d.checked?'CHECKED':'UNCHECKED'};}};runInNewContext(code,scope);const render=()=>{si=0;ri=0;return scope.ReceiptReviewWorkbench({storeId:'store',batchId:'a',nextId:'b',...props,onClose:()=>saved.push('close'),onSaved:(r,n)=>saved.push({r,n})});};render();states[0]=row;states[1]=h.reviewDraft(row);states[2]=JSON.stringify(states[1]);return {states,calls,saved,added,created,effects,setRows:rows=>readRows=rows,setSuppliers:(rows,editable=false)=>{supplierRows=rows;supplierEditable=editable;},setCustody:rows=>custodyRows=rows,setMatching:value=>matching=value,setShared:rows=>sharedRows=rows,render,setFresh:value=>fresh=value,fail:v=>fail=v,find:f=>nodes(render()).find(f),button:l=>nodes(render()).find(n=>n.type==='button'&&(text(n)===l||l==='儲存'&&text(n)==='儲存待補'))};}
+function harness(props={}){const states=[],refs=[],calls=[],saved=[],added=[],created=[],effects=[];let si=0,ri=0,id=0,fail=false,fresh=row,readRows=null,supplierRows=[],supplierEditable=false,custodyRows=[],sharedRows=[],matching={ingredients:[],bindings:[]};const scope={operationDeadline:run=>run(new AbortController().signal),supabase:{rpc:(name,args)=>({abortSignal:()=>props.catalogRpc(name,args)})},CatalogMenu:"CatalogMenu",CatalogDialog:"CatalogDialog",...quickHelpers,...sourceAge,WorkDayPicker:"WorkDayPicker",Fragment:React.Fragment,...categories,...matchingHelpers,SUPPLIER_CATEGORIES,supplierCategory,ReceiptStoreField:()=>null,ReceiptEntryMore:()=>null,readScopedReceiptAccounts:async()=>readRows||[fresh],receiptRead:async()=>({data:{fields:[],suppliers:supplierRows,editable:supplierEditable}}),readIngredientMatching:async()=>matching,readSharedReceiptProducts:async()=>sharedRows,receiptReadError:()=>'讀取失敗',createReceiptSupplier:async(store,name,id,category)=>{created.push({store,name,id,category});if(fail)throw Error('NETWORK');return {id:'new-supplier',name,is_active:true,supplier_category:category};},ReceiptPackageInput:()=>null,UnitSelect:()=>null,costingUnits:['公斤','台斤','瓶','包'],useCustodyReminders:()=>({rows:custodyRows,tags:[],error:''}),ReceiptReminderBadge:()=>null,exports:{},React,beginReceiptManualReview:async()=>'manual-run',addReceiptDraftRow:async(s,b,r,id)=>{added.push({s,b,r,id});if(fail)throw Error('NETWORK');return id;},...h,...history,...custody,...workflow,accountMoney,ReceiptHandlingFields:()=>null,ReceiptSourceViewer:()=>null,ReceiptRetakeDialog:()=>null,AbortController,crypto:{randomUUID:()=>String(++id)},Event,removeDuplicateReceipt:props.removeDuplicateReceipt,window:{confirm:props.confirm||(()=>false),dispatchEvent:()=>{}},useState:x=>{const i=si++;if(!(i in states))states[i]=typeof x==='function'?x():x;return [states[i],v=>states[i]=typeof v==='function'?v(states[i]):v];},useRef:x=>{const i=ri++;return refs[i]||(refs[i]={current:x});},useEffect(fn){effects.push(fn);},useLayoutEffect:fn=>fn(),useCallback:fn=>fn,createReceiptSamePhoto:async(s,b,d,r)=>{calls.push({s,b,d,r});if(fail)throw Error('NETWORK');return {source_account:row,account:{...row,batch_id:'child',lines:[],supplier_name:''}};},correctReceiptStore:async(s,b,t,d,r)=>{calls.push({s,b,t,d,r});if(fail)throw Error('NETWORK');return {...row,moved_to_store_id:t};},saveReceiptReview:async(s,b,d,r)=>{calls.push({s,b,d,r});if(fail)throw Error('NETWORK');return {...row,receipt_categories:d.receipt_categories??row.receipt_categories,edit_revision:1,review_completed:d.review_completed===true,status:d.checked?'CHECKED':'UNCHECKED'};}};runInNewContext(code,scope);const render=()=>{si=0;ri=0;return scope.ReceiptReviewWorkbench({storeId:'store',batchId:'a',nextId:'b',...props,onClose:()=>saved.push('close'),onSaved:(r,n)=>saved.push({r,n})});};render();states[0]=row;states[1]=h.reviewDraft(row);states[2]=JSON.stringify(states[1]);return {states,calls,saved,added,created,effects,setRows:rows=>readRows=rows,setSuppliers:(rows,editable=false)=>{supplierRows=rows;supplierEditable=editable;},setCustody:rows=>custodyRows=rows,setMatching:value=>matching=value,setShared:rows=>sharedRows=rows,render,setFresh:value=>fresh=value,fail:v=>fail=v,find:f=>nodes(render()).find(f),button:l=>nodes(render()).find(n=>n.type==='button'&&(text(n)===l||l==='儲存'&&text(n)==='儲存待補'))};}
 const settle=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
 test('retake uses the selected original page, preserves the editor, and skips a waiting receipt without completing it',()=>{
  const next=[];
@@ -395,7 +395,7 @@ test('a confirmed new ingredient and a deferred match pass distinct choices to r
 test('the workbench confirms a close supplier name once and reuses the saved alias on a later receipt',async()=>{
  const originalName='細糖1K 台糖sugar';
  const alternate='細糖1K 台糖sugar · 1K';
- const ingredient={id:'sugar',ingredient_code:'F001465',name:originalName,unit:'包',category:'食材',aliases:[]};
+ const ingredient={id:'sugar',ingredient_code:'F001465',catalog_code:'CP-0071',name:originalName,unit:'包',category:'食材',aliases:[]};
  const binding={supplier:row.supplier_name,name:originalName,unit:'包',specification:'1000克',ingredient_id:ingredient.id,revision:1};
  for(const remembered of [false,true]){
   const x=harness({manualEntry:true});
@@ -406,7 +406,7 @@ test('the workbench confirms a close supplier name once and reuses the saved ali
   const raw=remembered?'細糖１Ｋ台糖ＳＵＧＡＲ · １Ｋ':alternate;
   input.props.onChange({target:{value:raw}});
   if(!remembered){
-   const suggestion=x.find(n=>n.type==='button'&&text(n).includes('可能是同一品項')&&text(n).includes('F001465'));
+   const suggestion=x.find(n=>n.type==='button'&&text(n).includes('可能是同一品項')&&text(n).includes('CP-0071'));
    assert.ok(suggestion);
    assert.equal(x.states[1].lines[0].ingredient_id,undefined);
    suggestion.props.onClick();
@@ -768,4 +768,47 @@ test('included mode handles late selection, rounding, and changing quantity with
  const bulk=h.applyReceiptTax(h.changeReceiptPriceField(draft,0,'quantity','1000'),draft);
  assert.equal(bulk.total,'100000');assert.equal(bulk.lines[0].subtotal,'95238.0952');
  assert.equal(h.receiptPriceField(bulk.lines[0],'subtotal',true),'100000');
+});
+
+function instantCatalog(history=true){
+ const requests=[];
+ let offline=false;
+ const x=harness({manualEntry:true,catalogRpc:async(name,args)=>{
+  requests.push({name,...args});
+  if(offline)throw Error('NETWORK');
+  return {data:[{...args.p_item,source_row:70,item_code:'CP-0070',legacy_item_code:'internal-test',listed_price:null}]};
+ }});
+ x.states[16]=[];
+ x.states[1].lines[0]={...x.states[1].lines[0],product_name:'',quantity:'',unit:'',unit_price:'',subtotal:''};
+ if(history)x.states[8]={supplier:'甲',items:[{supplier:'甲',name:'測試蔬菜',unit:'斤',specification:'',price:83,date:'2026-12-01',category:'食材'}]};
+ x.setMatching({ingredients:[{id:'linked',catalog_code:'CP-0070',name:'測試蔬菜',unit:'台斤',category:'食材',aliases:[]}],bindings:[]});
+ x.find(n=>n.props?.['aria-label']==='第 1 筆 品名').props.onChange({target:{value:'測試蔬菜'}});
+ return {x,requests,offline:value=>offline=value};
+}
+test('history registers CP immediately, retains price in draft only and links the master',async()=>{
+ const {x,requests}=instantCatalog();
+ const button=x.button('＋ 補編碼並加入價格表');
+ assert.ok(button);
+ const pending=button.props.onClick();await button.props.onClick();await pending;
+ assert.equal(requests.length,1);assert.equal(requests[0].name,'create_purchase_catalog_item');
+ assert.deepEqual({...requests[0].p_item},{supplier_name:'甲',item_name:'測試蔬菜',purchase_unit:'台斤',category:'食材',specification:''});
+ const line=x.states[1].lines[0];
+ assert.equal(line.ingredient_code,'CP-0070');assert.equal(line.ingredient_id,'linked');
+ assert.equal(line.unit_price,'83');assert.equal(line.create_ingredient,false);
+ assert.ok(text(x.render()).includes('已加入食材價格表'));assert.equal(x.calls.length,0);
+ x.find(n=>n.props?.['aria-label']==='第 1 筆 品名').props.onFocus({currentTarget:{select(){}}});
+ assert.equal(x.find(n=>n.props?.className==='receipt-create-option'),undefined);
+});
+test('brand new catalog item waits for unit and uses the same request after network failure',async()=>{
+ const {x,requests,offline}=instantCatalog(false);
+ const add=()=>x.button('＋ 新增並編碼「測試蔬菜」');
+ assert.equal(add().props.disabled,true);
+ x.find(n=>n.props?.ariaLabel==='新品進貨單位').props.onChange('台斤');
+ offline(true);await add().props.onClick();
+ assert.equal(x.states[1].lines[0].product_name,'測試蔬菜');
+ assert.match(text(x.render()),/尚未確認編碼結果/);
+ offline(false);await add().props.onClick();
+ assert.equal(requests[0].p_request_id,requests[1].p_request_id);
+ assert.equal(x.states[1].lines[0].ingredient_code,'CP-0070');
+ assert.equal(x.states[1].lines[0].unit_price,'');
 });

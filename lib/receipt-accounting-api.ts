@@ -5,6 +5,7 @@ import {writeOperation} from './app-workspace';
 import {emptySupplier,supplierPayload} from './supplier-directory';
 import {supplierCategory,type SupplierCategory} from './supplier-categories';
 import {operationDeadline} from './operation-deadline';
+import {activePurchaseCatalogCodes,type PurchaseCatalogCodeRow} from './purchase-catalog-codes';
 import {readPurchaseCatalogCodes} from './purchase-catalog-code-reader';
 import {receiptRead,receiptReadRows} from './receipt-read';
 import type {ReceiptAccount} from './receipt-accounting';
@@ -93,10 +94,10 @@ export async function readSharedReceiptProducts(storeId:string,signal:AbortSigna
  },signal);
 }
 
-export async function readIngredientMatching(storeId:string,signal:AbortSignal){
+export async function readIngredientMatching(storeId:string,signal:AbortSignal,rows?:PurchaseCatalogCodeRow[]){
  const [result,codes]=await Promise.all([
   receiptRead(s=>client.rpc('get_baihuayuan_ingredient_matching',{p_store_id:storeId}).abortSignal(s),signal),
-  readPurchaseCatalogCodes(storeId,signal).catch(()=>undefined),
+  rows?activePurchaseCatalogCodes(rows):readPurchaseCatalogCodes(storeId,signal).catch(()=>undefined),
  ]);
  if(result.error)throw result.error;
  const matching=result.data as unknown as import('./receipt-ingredient-matching').IngredientMatching;
