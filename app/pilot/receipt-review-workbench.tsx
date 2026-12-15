@@ -610,17 +610,23 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
     p_store_id:storeId,p_request_id:requestId,p_item:item,
    } as never).abortSignal(signal));
    if(!alive.current||draftRef.current.row?.batch_id!==batchId)return;
-   if(result.error?.message.includes('DUPLICATE_CATALOG_ITEM')){
-    loadCatalog();setError('價格表已有相同品項，請重新點選品名，沿用原品號。');return;
+   const duplicate=result.error?.message?.includes('DUPLICATE_CATALOG_ITEM');
+   if(result.error?.code==='23505'&&!duplicate){
+    loadCatalog();setError('此食材的編碼資料有衝突，明細已保留。請核對現有品號、規格及單位。');return;
    }
    if(result.error?.code==='42501'){setError('目前帳號無法新增價格表品項。');return;}
-   if(result.error||!Array.isArray(result.data))throw Error('UNCONFIRMED');
-   const rows=result.data as PurchaseBaselineRow[];
+   // Another session may have already registered the same pack.
+   const confirmed=duplicate?await operationDeadline(signal=>supabase.rpc('get_purchase_catalog_baseline' as never,{
+    p_store_id:storeId,
+   } as never).abortSignal(signal)):result;
+   if(!alive.current||draftRef.current.row?.batch_id!==batchId)return;
+   if(confirmed.error||!Array.isArray(confirmed.data))throw Error('UNCONFIRMED');
+   const rows=confirmed.data as PurchaseBaselineRow[];
    catalogRequest.current?.abort();setPurchaseCatalog(rows);setPurchaseCatalogError(false);
    const matches=rows.filter(r=>!r.archived&&/^CP-\d+$/.test(r.item_code||'')&&norm(r.item_name)===norm(item.item_name)
     &&norm(r.specification)===norm(item.specification)&&measureUnit(r.purchase_unit)===unit&&norm(r.supplier_name)===norm(canonicalSupplier));
    const entry=matches[0],code=entry?.item_code;
-   if(matches.length!==1||!code){setError('品號無法唯一確認，請重新點選品名核對價格表。');return;}
+   if(matches.length!==1||!code){setError(duplicate?'已有相似品項，請點選品名核對供應商、規格及單位。':'品號無法唯一確認，請重新點選品名核對價格表。');return;}
    catalogRetry.current=null;
    const catalog=await readIngredientMatching(storeId,new AbortController().signal,rows).catch(()=>undefined);
    if(!alive.current||draftRef.current.row?.batch_id!==batchId)return;
@@ -636,7 +642,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
     next.lines[index]={...linked,product_name:item.item_name,unit,specification:item.specification,ingredient_code:code,create_ingredient:false};
     return next;
    });
-   setRegistered({batch:batchId,key:line.row_key,code});setItemPicker(null);setActiveChoice(0);
+   setRegistered(duplicate?undefined:{batch:batchId,key:line.row_key,code});setItemPicker(null);setActiveChoice(0);
    if(dialog.current)requestAnimationFrame(()=>{
     const quantity=dialog.current?.querySelector<HTMLInputElement>(`input[aria-label="第 ${index+1} 筆 數量"]`);
     quantity?.focus();quantity?.select();

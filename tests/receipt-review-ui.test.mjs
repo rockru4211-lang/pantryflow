@@ -770,12 +770,14 @@ test('included mode handles late selection, rounding, and changing quantity with
  assert.equal(h.receiptPriceField(bulk.lines[0],'subtotal',true),'100000');
 });
 
-function instantCatalog(history=true){
+function instantCatalog(history=true,conflict){
  const requests=[];
  let offline=false;
  const x=harness({manualEntry:true,catalogRpc:async(name,args)=>{
   requests.push({name,...args});
   if(offline)throw Error('NETWORK');
+  if(conflict&&name==='create_purchase_catalog_item')return {error:{message:'DUPLICATE_CATALOG_ITEM',code:'23505'}};
+  if(conflict)return {data:[{...requests[0].p_item,supplier_name:conflict,source_row:70,item_code:'CP-0070'}]};
   return {data:[{...args.p_item,source_row:70,item_code:'CP-0070',legacy_item_code:'internal-test',listed_price:null}]};
  }});
  x.states[16]=[];
@@ -838,5 +840,15 @@ test('cancelling or changing the name disarms automatic registration',()=>{
   else x.find(n=>n.props?.['aria-label']==='第 1 筆 品名').props.onChange({target:{value:'另一項'}});
   const right=x.find(n=>n.props?.ariaLabel==='第 1 筆 單位');
   assert.equal(right.props.onCommit,undefined);right.props.onChange('包');assert.equal(requests.length,0);
+ }
+});
+
+test('CP conflict refresh uses a unique matching supplier and never binds another supplier',async()=>{
+ for(const supplier of ['甲','乙']){
+  const {x,requests}=instantCatalog(true,supplier);
+  await x.button('＋ 補編碼並加入價格表').props.onClick();
+  assert.deepEqual(requests.map(r=>r.name),['create_purchase_catalog_item','get_purchase_catalog_baseline']);
+  if(supplier==='甲')assert.equal(x.states[1].lines[0].ingredient_code,'CP-0070');
+  else {assert.notEqual(x.states[1].lines[0].ingredient_code,'CP-0070');assert.match(text(x.render()),/核對供應商/);}
  }
 });
