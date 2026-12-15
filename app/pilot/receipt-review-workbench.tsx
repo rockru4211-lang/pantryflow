@@ -9,7 +9,7 @@ import {receiptRead,receiptReadError} from '@/lib/receipt-read';
 import {removeDuplicateReceipt,readIngredientMatching,readSharedReceiptProducts,readScopedReceiptAccounts,saveReceiptReview,createReceiptSupplier,correctReceiptStore,createReceiptSamePhoto} from '@/lib/receipt-accounting-api';
 import {accountMoney} from '@/lib/receipt-accounting';
 import ReceiptHandlingFields from './receipt-handling-fields';
-import {receiptTaxPolicies,applyReceiptTax,type ReceiptTaxPolicy,applyReviewCategoryDefaults,receiptDocumentTypes,receiptDocumentDiscount,receiptEntryDraft,setReceiptDocumentDiscount,type ReceiptEquipmentDocument,canExcludeReceiptCatalogLine,receiptCompletionError,receiptFinanceSent,receiptLineDifference,receiptHandling,receiptMissingPrices,isFreightName,changeReviewLine,changeReviewTax,reviewDraft,reviewError,reviewPayload,receiptEntryAmounts,enteredSubtotal,taxExclusivePrice,type ReviewAccount,type ReviewDraft} from '@/lib/receipt-review';
+import {chooseReceiptTaxPolicy,receiptGross,receiptExclusive,receiptPriceField,changeReceiptPriceField,receiptTaxPolicies,applyReceiptTax,type ReceiptTaxPolicy,applyReviewCategoryDefaults,receiptDocumentTypes,receiptDocumentDiscount,receiptEntryDraft,setReceiptDocumentDiscount,type ReceiptEquipmentDocument,canExcludeReceiptCatalogLine,receiptCompletionError,receiptFinanceSent,receiptLineDifference,receiptHandling,receiptMissingPrices,isFreightName,changeReviewLine,changeReviewTax,reviewDraft,reviewError,reviewPayload,receiptEntryAmounts,enteredSubtotal,taxExclusivePrice,type ReviewAccount,type ReviewDraft} from '@/lib/receipt-review';
 import ReceiptStoreField from './receipt-store-field';
 import ReceiptEntryMore from './receipt-entry-more';
 import ReceiptPackageInput from './receipt-package-input';
@@ -135,7 +135,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
     if(d.supplier===current.supplier_name||d.tax.trim()||d.entryMetadata?.taxPolicy||d.entryMetadata?.equipment)return classified;
     const match=exactReceiptSupplier(data.suppliers||[],d.supplier);
     return match?.receipt_tax_policy&&match.is_active!==false&&!match.is_removed
-     ?{...classified,entryMetadata:{...d.entryMetadata,taxPolicy:match.receipt_tax_policy}}:classified;
+     ?chooseReceiptTaxPolicy(classified,match.receipt_tax_policy):classified;
    });
   }).catch(()=>{if(!controller.signal.aborted){setSupplierEditable(false);setSupplierError('供應商清單暫時無法讀取，可先直接填寫。');}});
   return()=>controller.abort();
@@ -326,7 +326,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   setDraft(current=>{
    const originalLine=current?.lines[index];
    if(!current||!originalLine)return current;
-   const changed=changeReviewLine(current,index,key,value);
+   const changed=changeReceiptPriceField(current,index,key,value);
    if(key==='product_name'&&originalLine.ingredient_code&&originalLine.row_key.startsWith('local-')&&!originalLine.quantity){changed.lines[index].unit_price='';changed.lines[index].unit='';changed.lines[index].specification='';}
    if(originalLine.create_ingredient&&(key==='unit'||key==='specification')){
     changed.lines[index]=chooseReceiptIngredient(changed.lines[index],null,categoryContext(current).catalog||emptyIngredientMatching,current.supplier);
@@ -410,6 +410,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   const prior=current.entryMetadata?.taxPolicy;
   if(name===current.supplier&&prior)return current;
   if(current.entryMetadata?.equipment||(!policy&&!prior))return {...current,supplier:name};
+  if(policy==='INCLUDED5')return chooseReceiptTaxPolicy({...current,supplier:name},policy);
   const cleared=prior&&prior!=='MANUAL'&&(!policy||policy==='MANUAL')?changeReviewTax(receiptEntryDraft(current),'',row?.source_total!=null||row?.amount_override?.total!=null):current;
   return {...current,tax:cleared.tax,total:cleared.total,supplier:name,entryMetadata:{...current.entryMetadata,taxPolicy:policy||undefined}};
  }
@@ -439,6 +440,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  const billableDraft=draft?receiptEntryDraft(draft):null;
  let amounts:ReturnType<typeof receiptEntryAmounts>|null=null;try{if(billableDraft)amounts=receiptEntryAmounts(billableDraft);}catch{/* Invalid input remains in the draft, never coerced to zero. */}
  const equipment=draft?.entryMetadata?.equipment;
+ const included=!equipment&&draft?.entryMetadata?.taxPolicy==='INCLUDED5';
+ const priceLabel=included?'含稅':'未稅';
  const documentType=equipment?.kind||'PURCHASE';
  const documentDiscount=draft?.entryMetadata?.discount;
  let discountAmount:number|undefined;
@@ -463,14 +466,14 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   setDraft(current=>current?.entryMetadata?.equipment?{...current,entryMetadata:{...current.entryMetadata,equipment:{...current.entryMetadata.equipment,[key]:value}}}:current);
  }
  function toggleDiscount(){
-  if(!discountOpen){setDiscountKind(documentDiscount?.kind||'AMOUNT');setDiscountValue(documentDiscount?String(documentDiscount.value):'');}
+  if(!discountOpen){setDiscountKind(documentDiscount?.kind||'AMOUNT');setDiscountValue(documentDiscount?included&&documentDiscount.kind==='AMOUNT'?receiptGross(String(documentDiscount.value)):String(documentDiscount.value):'');}
   if(discountOpen)setLineDiscountOpen(false);
   setDiscountOpen(!discountOpen);
  }
  function applyDiscount(value:string){
   if(!draft)return;
   try{
-   setDraft(setReceiptDocumentDiscount(draft,discountKind,value,row?.source_total!=null));
+   setDraft(setReceiptDocumentDiscount(draft,discountKind,included&&discountKind==='AMOUNT'?receiptExclusive(value):value,row?.source_total!=null));
    setDiscountValue(value);
    setError('');
   }catch(e){setError(e instanceof Error?e.message:'請檢查折扣。');}
@@ -668,7 +671,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
       </select></label>}
       {!equipment&&catalogSupplier&&<>
        <label>計稅方式<select aria-label="貨單計稅方式" disabled={readOnly||saving} value={draft.entryMetadata?.taxPolicy||'MANUAL'}
-        onChange={e=>{const taxPolicy=e.target.value as ReceiptTaxPolicy;setDraft(d=>d?{...d,entryMetadata:{...d.entryMetadata,taxPolicy}}:d);}}>
+        onChange={e=>{const taxPolicy=e.target.value as ReceiptTaxPolicy;setDraft(d=>d?chooseReceiptTaxPolicy(d,taxPolicy):d);}}>
         {Object.entries(receiptTaxPolicies).map(([value,label])=><option key={value} value={value}>{label}</option>)}
        </select></label>
        {supplierEditable&&!readOnly&&draft.entryMetadata?.taxPolicy&&draft.entryMetadata.taxPolicy!==(catalogSupplier.receipt_tax_policy||'MANUAL')&&
@@ -752,7 +755,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
 
      {commonOpen&&common.length>0&&<div className="receipt-common-options">{common.map(item=><button type="button" key={item.source_row} onClick={()=>selectBaseline(item,draft.lines.length)}>
       {catalogName(item)} <small>{item.item_code} {item.listed_price!=null?accountMoney(item.listed_price):''}／{item.purchase_unit}</small></button>)}</div>}
-     <div className="receipt-review-lines"><table><thead><tr>{['品名','數量','單位','包裝內容（選填）','單價（未稅）','金額（未稅）','分類','備註'].map(v=><th hidden={!extraColumns&&["包裝內容（選填）","分類","備註"].includes(v)} key={v}>{v}</th>)}<th className="receipt-delete-column" aria-label="刪除明細"/></tr></thead><tbody>{draft.lines.map((line,index)=>{
+     {included&&<small className="receipt-discount-hint">直接輸入含稅價，系統自動拆出 5% 稅額。價格表沿用未稅進價。</small>}
+     <div className="receipt-review-lines"><table><thead><tr>{['品名','數量','單位','包裝內容（選填）','單價（'+priceLabel+'）','金額（'+priceLabel+'）','分類','備註'].map(v=><th hidden={!extraColumns&&["包裝內容（選填）","分類","備註"].includes(v)} key={v}>{v}</th>)}<th className="receipt-delete-column" aria-label="刪除明細"/></tr></thead><tbody>{draft.lines.map((line,index)=>{
       const sharedCatalog=sharedProducts?.store===storeId?sharedProducts:undefined;
       const query=receiptItemQuery(line.product_name);
       const canResolve=localStore&&!readOnly&&receiptHandling(line)==='NORMAL'&&!isFreightName(line.product_name)
@@ -802,12 +806,12 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
        {!!line.custody_reminder_id&&line.quantity&&Number(line.custody_remaining)!==Math.round((line.releaseStart-Number(line.quantity))*10000)/10000&&<small>單上餘量已修改，寄庫帳依領回數量扣除。</small>}
       </td>:line.product_name==='運費'&&line.quantity==='1'&&line.unit==='筆'&&!line.discountValue&&receiptHandling(line)==='FREIGHT'&&!extraColumns?<td colSpan={extraColumns?8:5}>
        <div className="receipt-fee"><strong>運費</strong><small>計入貨單，不列入食材價格表</small>
-        <label>運費金額（未稅）<input autoFocus inputMode="decimal" value={line.unit_price} placeholder="輸入金額" onChange={e=>updateLine(index,'unit_price',e.target.value)}/></label>
+        <label>運費金額（{priceLabel}）<input autoFocus inputMode="decimal" value={receiptPriceField(line,'unit_price',included)} placeholder="輸入金額" onChange={e=>updateLine(index,'unit_price',e.target.value)}/></label>
        </div>
       </td>:<>
-      {(['product_name','quantity','unit','specification','unit_price','subtotal'] as const).map((key,i)=><Fragment key={key}><td hidden={key==='specification'&&!extraColumns} className={key==='unit'&&needsCheck(index,key)?'receipt-needs-check':undefined} onBlur={key==='product_name'?e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setItemPicker(null);}:undefined}>{receiptHandling(line)==='CUSTODY_RELEASE'&&['unit_price','subtotal'].includes(key)?<span className="receipt-nonbilling">{key==='subtotal'?'本次不計款':'—'}</span>:key==='specification'?<ReceiptPackageInput label={`第 ${index+1} 筆 包裝內容`} value={line.specification} unit={line.unit} disabled={receivingLocked||!!line.custody_posted} onChange={value=>updateLine(index,'specification',value)}/>:key==='unit'?<UnitSelect ariaLabel={`第 ${index+1} 筆 單位`} required={false} units={[...costingUnits,...(knownUnits.store===storeId?knownUnits.units:[]),...draft.lines.map(l=>l.unit)]} onUnitAdded={unit=>setKnownUnits(old=>({store:storeId,units:[...new Set([...(old.store===storeId?old.units:[]),unit])]}))} value={line.unit} disabled={!!line.custody_posted||receivingLocked} onChange={value=>{setItemPicker(null);updateLine(index,'unit',value);}}/>:<input readOnly={key==='subtotal'&&!!line.discountValue?.trim()} disabled={!!line.custody_posted&&['quantity','unit'].includes(key)||receivingLocked&&['product_name','specification','quantity','unit'].includes(key)} aria-label={`第 ${index+1} 筆 ${['品名','數量','單位','包裝內容','未稅單價','未稅金額'][i]}`} inputMode={['quantity','unit_price','subtotal'].includes(key)?'decimal':undefined} className={needsCheck(index,key)?'receipt-needs-check':undefined} title={needsCheck(index,key)?'待核對，可先儲存':undefined} autoFocus={key==='product_name'&&line.row_key.startsWith('local-')&&!line.row_key.startsWith('local-catalog-')} autoComplete="off" placeholder={key==='product_name'?'輸入品名關鍵字':key==='unit_price'?'待補':key==='subtotal'?'—':undefined} onFocus={key==='product_name'?e=>{setActiveChoice(0);e.currentTarget.select();void showItems(index);}:()=>{setItemPicker(null);setSupplierOpen(false);}} onKeyDown={key==='product_name'?pickerKey:key==='subtotal'?e=>{
+      {(['product_name','quantity','unit','specification','unit_price','subtotal'] as const).map((key,i)=><Fragment key={key}><td hidden={key==='specification'&&!extraColumns} className={key==='unit'&&needsCheck(index,key)?'receipt-needs-check':undefined} onBlur={key==='product_name'?e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setItemPicker(null);}:undefined}>{receiptHandling(line)==='CUSTODY_RELEASE'&&['unit_price','subtotal'].includes(key)?<span className="receipt-nonbilling">{key==='subtotal'?'本次不計款':'—'}</span>:key==='specification'?<ReceiptPackageInput label={`第 ${index+1} 筆 包裝內容`} value={line.specification} unit={line.unit} disabled={receivingLocked||!!line.custody_posted} onChange={value=>updateLine(index,'specification',value)}/>:key==='unit'?<UnitSelect ariaLabel={`第 ${index+1} 筆 單位`} required={false} units={[...costingUnits,...(knownUnits.store===storeId?knownUnits.units:[]),...draft.lines.map(l=>l.unit)]} onUnitAdded={unit=>setKnownUnits(old=>({store:storeId,units:[...new Set([...(old.store===storeId?old.units:[]),unit])]}))} value={line.unit} disabled={!!line.custody_posted||receivingLocked} onChange={value=>{setItemPicker(null);updateLine(index,'unit',value);}}/>:<input readOnly={key==='subtotal'&&!!line.discountValue?.trim()} disabled={!!line.custody_posted&&['quantity','unit'].includes(key)||receivingLocked&&['product_name','specification','quantity','unit'].includes(key)} aria-label={`第 ${index+1} 筆 ${['品名','數量','單位','包裝內容',priceLabel+'單價',priceLabel+'金額'][i]}`} inputMode={['quantity','unit_price','subtotal'].includes(key)?'decimal':undefined} className={needsCheck(index,key)?'receipt-needs-check':undefined} title={needsCheck(index,key)?'待核對，可先儲存':undefined} autoFocus={key==='product_name'&&line.row_key.startsWith('local-')&&!line.row_key.startsWith('local-catalog-')} autoComplete="off" placeholder={key==='product_name'?'輸入品名關鍵字':key==='unit_price'?'待補':key==='subtotal'?'—':undefined} onFocus={key==='product_name'?e=>{setActiveChoice(0);e.currentTarget.select();void showItems(index);}:()=>{setItemPicker(null);setSupplierOpen(false);}} onKeyDown={key==='product_name'?pickerKey:key==='subtotal'?e=>{
        if(e.key==='Enter'&&!e.nativeEvent.isComposing&&index===draft.lines.length-1&&line.product_name.trim()&&line.quantity.trim()&&row.receipt_status!=='COMPLETED'&&!receivingLocked){e.preventDefault();addRow();}
-      }:undefined} value={key==='product_name'?receiptItemQuery(line[key]):line[key]} onChange={e=>{updateLine(index,key,e.target.value);if(key==='product_name'){setActiveChoice(0);setItemPicker(index);}}}/ >}{key==='product_name'&&itemPicker===index&&receiptItemQuery(line.product_name).trim().length>0&&<div className="receipt-item-picker" aria-label="品項快選" data-choice={activeChoice}>
+      }:undefined} value={key==='product_name'?receiptItemQuery(line[key]):key==='unit_price'||key==='subtotal'?receiptPriceField(line,key,included):line[key]} onChange={e=>{updateLine(index,key,e.target.value);if(key==='product_name'){setActiveChoice(0);setItemPicker(index);}}}/ >}{key==='product_name'&&itemPicker===index&&receiptItemQuery(line.product_name).trim().length>0&&<div className="receipt-item-picker" aria-label="品項快選" data-choice={activeChoice}>
        {releases.map((option,pos)=><button type="button" className="receipt-quick-option release-choice" key={'release-'+pos} data-highlight={activeChoice===pos}
         onClick={()=>{
          setDraft(d=>d?{...d,lines:d.lines.map((l,i)=>i===index?{...releaseDraftLine(l,option),releaseSupplier:canonicalSupplier}:l)}:d);
@@ -847,8 +851,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
       }}>{canResolve?'保留原單品名，稍後核對':'保留目前品名'}</button></div>}
 
 
-      {key==='unit_price'&&baseline&&baseline.listed_price!=null&&line.unit===baseline.purchase_unit&&line.unit_price.trim()&&Number(line.unit_price)!==Number(baseline.listed_price)&&<small className="receipt-discount-hint">上次 {accountMoney(baseline.listed_price)}</small>}
-      {key==='unit_price'&&!baseline&&line.row_key.startsWith('local-catalog-')&&purchaseCatalog?.filter(item=>`local-catalog-${item.source_row}`===line.row_key&&line.unit===item.purchase_unit&&item.listed_price!=null&&line.unit_price.trim()&&Number(line.unit_price)!==Number(item.listed_price)).map(item=><small key={item.source_row} className="receipt-discount-hint">上次 {accountMoney(item.listed_price)}</small>)}
+      {key==='unit_price'&&baseline&&baseline.listed_price!=null&&line.unit===baseline.purchase_unit&&line.unit_price.trim()&&Number(line.unit_price)!==Number(baseline.listed_price)&&<small className="receipt-discount-hint">上次{included?'未稅':''} {accountMoney(baseline.listed_price)}</small>}
+      {key==='unit_price'&&!baseline&&line.row_key.startsWith('local-catalog-')&&purchaseCatalog?.filter(item=>`local-catalog-${item.source_row}`===line.row_key&&line.unit===item.purchase_unit&&item.listed_price!=null&&line.unit_price.trim()&&Number(line.unit_price)!==Number(item.listed_price)).map(item=><small key={item.source_row} className="receipt-discount-hint">上次{included?'未稅':''} {accountMoney(item.listed_price)}</small>)}
       {key==='subtotal'&&receiptLineDifference(line)!==null&&<small className="receipt-line-warning" title="保留原單金額，可先儲存後核對">與數量 × 單價差 {accountMoney(receiptLineDifference(line))}</small>}
       {key==='product_name'&&!!line.discountValue?.trim()&&<small className="receipt-discount-hint">折讓 {line.discountValue}{line.discountKind==='AMOUNT'?' 元（未稅）':'%'}</small>}
       {key==='product_name'&&ingredientStatus&&<small className="receipt-discount-hint">{ingredientStatus}</small>}
@@ -859,8 +863,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
      </tr>
      {lineDiscountOpen&&receiptHandling(line)!=='CUSTODY_RELEASE'&&<tr className="receipt-line-discount-row"><td colSpan={extraColumns?9:7}>
       <div className="receipt-line-discount">
-       <label><span>第 {index+1} 項折扣</span><input aria-label={`第 ${index+1} 筆 折讓`} inputMode="decimal" placeholder="—" value={line.discountValue||''} onChange={e=>setDraft(d=>d?changeReviewLine(d,index,'discountValue',e.target.value):d)}/></label>
-       <select aria-label={`第 ${index+1} 筆 折讓方式`} value={line.discountKind||'PERCENT'} onChange={e=>setDraft(d=>d?changeReviewLine(d,index,'discountKind',e.target.value):d)}><option value="PERCENT">百分比（%）</option><option value="AMOUNT">金額（NT$）</option></select>
+       <label><span>第 {index+1} 項折扣</span><input aria-label={`第 ${index+1} 筆 折讓`} inputMode="decimal" placeholder="—" value={receiptPriceField(line,'discountValue',included)} onChange={e=>setDraft(d=>d?changeReceiptPriceField(d,index,'discountValue',e.target.value):d)}/></label>
+       <select aria-label={`第 ${index+1} 筆 折讓方式`} value={line.discountKind||'PERCENT'} onChange={e=>setDraft(d=>d?changeReceiptPriceField(d,index,'discountKind',e.target.value):d)}><option value="PERCENT">百分比（%）</option><option value="AMOUNT">金額（NT$）</option></select>
       </div>
      </td></tr>}
      </Fragment>;})}</tbody></table></div>
@@ -868,11 +872,11 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
      {row.receipt_status!=='COMPLETED'&&<div className="receipt-add-actions"><button type="button" className="receipt-add-line"  onClick={addRow}>＋ 輸入下一項</button>
       {!receivingLocked&&!readOnly&&<button type="button" className="shell-secondary" onClick={addFreight} disabled={draft.lines.some(l=>l.product_name==='運費'&&receiptHandling(l)==='FREIGHT')}>＋ 運費</button>}</div>}
      {removed.length>0&&<div className="receipt-undo" role="status">已移除 {removed.length} 項，儲存後生效。<button type="button" className="text-button" onClick={undoRemove}>復原上一項</button></div>}
-     <div className="receipt-review-head" hidden={!extraColumns&&!Number(draft.adjustment)&&!draft.adjustmentNote}><label>其他金額調整<input aria-label="貨單調整金額" inputMode="decimal" value={draft.adjustment} onChange={e=>update('adjustment',e.target.value)}/></label><label className="wide">調整說明（可後補）<input aria-label="貨單調整說明" placeholder="折讓、運費或尾差，可之後補充" value={draft.adjustmentNote} maxLength={2000} onChange={e=>update('adjustmentNote',e.target.value)}/></label></div>
-     <div className="receipt-review-head"><div><span>明細小計</span><strong>{accountMoney(enteredSubtotal(billableDraft??draft).subtotal)}</strong>{documentDiscount&&<small>整單折抵 {discountAmount===undefined?'待確認':accountMoney(discountAmount)}</small>}</div><label>稅額（選填）<input aria-label="貨單稅額" inputMode="decimal" placeholder="月底才有可留空，確認免稅填 0" value={draft.tax} onChange={e=>update('tax',e.target.value)}/></label><label>原單總額<input aria-label="貨單含稅金額" inputMode="decimal" placeholder={amounts?.suggested!==null&&amounts?.suggested!==undefined?`自動加總 ${amounts.suggested}`:'依原單填寫'} value={draft.total} onChange={e=>update('total',e.target.value)}/></label></div>
+     <div className="receipt-review-head" hidden={!extraColumns&&!Number(draft.adjustment)&&!draft.adjustmentNote}><label>其他金額調整{included?'（未稅）':''}<input aria-label="貨單調整金額" inputMode="decimal" value={draft.adjustment} onChange={e=>update('adjustment',e.target.value)}/></label><label className="wide">調整說明（可後補）<input aria-label="貨單調整說明" placeholder="折讓、運費或尾差，可之後補充" value={draft.adjustmentNote} maxLength={2000} onChange={e=>update('adjustmentNote',e.target.value)}/></label></div>
+     <div className="receipt-review-head"><div><span>{included?'未稅小計':'明細小計'}</span><strong>{accountMoney(enteredSubtotal(billableDraft??draft).subtotal)}</strong>{documentDiscount&&<small>整單折抵{included?'（未稅）':''} {discountAmount===undefined?'待確認':accountMoney(discountAmount)}</small>}</div><label>{included?'內含稅額（5%）':'稅額（選填）'}<input readOnly={included} aria-label="貨單稅額" inputMode="decimal" placeholder="月底才有可留空，確認免稅填 0" value={draft.tax} onChange={e=>update('tax',e.target.value)}/></label><label>原單總額<input aria-label="貨單含稅金額" inputMode="decimal" placeholder={amounts?.suggested!==null&&amounts?.suggested!==undefined?`自動加總 ${amounts.suggested}`:'依原單填寫'} value={draft.total} onChange={e=>update('total',e.target.value)}/></label></div>
      {(enteredSubtotal(billableDraft??draft).missing>0||(!amounts?.roundedNet&&Math.abs(amounts?.difference??0)>0.00001))&&<p className="receipt-account-help">{enteredSubtotal(billableDraft??draft).missing>0&&<span>尚有 {enteredSubtotal(billableDraft??draft).missing} 筆金額未填，小計僅計已填項目。 </span>}{amounts?.difference!==null&&amounts?.difference!==undefined&&!amounts.roundedNet&&Math.abs(amounts.difference)>0.00001&&<span>原單差額 {amounts.difference>0?'+':''}{accountMoney(amounts.difference)} · 依原單總額儲存。 </span>}</p>}
      {reconciliationAvailable&&<div className="receipt-review-actions"><small>{row.status==='CHECKED'?'已完成對帳':draft.tax.trim()===''?'待補稅額':'待對帳'}</small>{!readOnly&&<button type="button" className="shell-secondary" disabled={saving||dirty||pendingRetake||targetStore!==storeId||!['UNCHECKED','CHECKED'].includes(row.status)} onClick={()=>void save(row.status!=='CHECKED',false)}>{row.status==='CHECKED'?'取消對帳':'完成對帳'}</button>}</div>}
-     <details hidden={!extraColumns} className="receipt-tax-converter"><summary>含稅價換算</summary><div className="receipt-review-head"><label>換算明細<select aria-label="換算明細" value={taxLine} onChange={e=>setTaxLine(Number(e.target.value))}>{draft.lines.map((line,i)=><option key={line.row_key} value={i}>{i+1}. {line.product_name||'未命名'}</option>)}</select></label><label>含稅單價<input aria-label="含稅單價" inputMode="decimal" value={grossPrice} onChange={e=>setGrossPrice(e.target.value)}/></label><label>稅率（%）<input aria-label="換算稅率" inputMode="decimal" placeholder="自行填寫" value={taxRate} onChange={e=>setTaxRate(e.target.value)}/></label></div><button type="button" className="shell-secondary" onClick={convertPrice}>換算並套用未稅單價</button><small>僅修改所選明細單價；整張貨單稅額依原單填寫。</small></details>
+     <details hidden={!extraColumns||included} className="receipt-tax-converter"><summary>含稅價換算</summary><div className="receipt-review-head"><label>換算明細<select aria-label="換算明細" value={taxLine} onChange={e=>setTaxLine(Number(e.target.value))}>{draft.lines.map((line,i)=><option key={line.row_key} value={i}>{i+1}. {line.product_name||'未命名'}</option>)}</select></label><label>含稅單價<input aria-label="含稅單價" inputMode="decimal" value={grossPrice} onChange={e=>setGrossPrice(e.target.value)}/></label><label>稅率（%）<input aria-label="換算稅率" inputMode="decimal" placeholder="自行填寫" value={taxRate} onChange={e=>setTaxRate(e.target.value)}/></label></div><button type="button" className="shell-secondary" onClick={convertPrice}>換算並套用未稅單價</button><small>僅修改所選明細單價；整張貨單稅額依原單填寫。</small></details>
      <details className="receipt-tax-converter"><summary>{draft.note.trim()?'備註（已有內容）':'備註'}</summary><label>貨單備註<textarea aria-label="貨單對帳備註" rows={2} value={draft.note} maxLength={2000} onChange={e=>update('note',e.target.value)}/></label></details>
     </fieldset>}
    </section>

@@ -11,11 +11,11 @@ export const receiptDocumentTypes={PURCHASE:'一般進貨',MAINTENANCE:'設備�
 export type ReceiptDocumentType=keyof typeof receiptDocumentTypes;
 export type ReceiptEquipmentDocument={kind:Exclude<ReceiptDocumentType,'PURCHASE'>;name:string;date:string;model:string;warranty_until:string};
 type DocumentDiscount={kind:'AMOUNT'|'PERCENT';value:number;amount:number};
-export const receiptTaxPolicies={ADD5:'外加稅 5%',EXEMPT:'免稅',MONTHLY:'月底結算',MANUAL:'手動輸入'} as const;
+export const receiptTaxPolicies={ADD5:'外加稅 5%',INCLUDED5:'商品已含稅',EXEMPT:'免稅',MONTHLY:'月底結算',MANUAL:'手動輸入'} as const;
 export type ReceiptTaxPolicy=keyof typeof receiptTaxPolicies;
 type ReceiptEntryMetadata={nature?:string;skipPrice?:boolean;taxPolicy?:ReceiptTaxPolicy;equipment?:ReceiptEquipmentDocument;discount?:DocumentDiscount};
 export type ReviewAccount=ReceiptAccount&{store_name?:string;receipt_entry_metadata?:ReceiptEntryMetadata;edited_at?:string|null;moved_to_store_id?:string;receipt_categories?:string[];review_completed?:boolean;finance_sent_at?:string|null;received_at?:string|null;entry_completed?:boolean;reviewed?:boolean;run_id:string|null;lines:ReviewLine[];edit_revision:number;adjustment:number;adjustment_note:string;source_changed:boolean;documents?:{id:string;name:string;path:string;mime_type:string;page_order:number}[]};
-export type ReviewDraft={entryMetadata?:ReceiptEntryMetadata;receiptCategories?:string[];supplier:string;date:string;number:string;tax:string;total:string;note:string;adjustment:string;adjustmentNote:string;lines:(Omit<ReviewLine,'quantity'|'unit_price'|'subtotal'|'custody_remaining'>&{releaseStart?:number;releaseSupplier?:string;releaseDate?:string;custody_remaining?:string;quantity:string;unit_price:string;subtotal:string;discountKind?:'PERCENT'|'AMOUNT';discountValue?:string;categorySource?:ReceiptCategorySource})[]};
+export type ReviewDraft={entryMetadata?:ReceiptEntryMetadata;receiptCategories?:string[];supplier:string;date:string;number:string;tax:string;total:string;note:string;adjustment:string;adjustmentNote:string;lines:(Omit<ReviewLine,'quantity'|'unit_price'|'subtotal'|'custody_remaining'>&{priceInput?:Partial<Record<'unit_price'|'subtotal'|'discountValue',{raw:string;net:string}>>;releaseStart?:number;releaseSupplier?:string;releaseDate?:string;custody_remaining?:string;quantity:string;unit_price:string;subtotal:string;discountKind?:'PERCENT'|'AMOUNT';discountValue?:string;categorySource?:ReceiptCategorySource})[]};
 export function reviewDraft(row:ReviewAccount):ReviewDraft{return {entryMetadata:row.receipt_entry_metadata||{},receiptCategories:receiptCategories(row.receipt_categories),supplier:row.supplier_name,date:accountDate(row.receipt_date),number:row.document_number||'',tax:String(row.tax??''),total:String(row.total??''),note:row.note,adjustment:String(roundReceipt((row.adjustment??0)+(row.receipt_entry_metadata?.discount?.amount??0))),adjustmentNote:row.adjustment_note||'',lines:row.lines.map(l=>({...l,custody_remaining:l.custody_remaining==null?undefined:String(l.custody_remaining),quantity:String(l.quantity??''),unit_price:String(validSavedDiscount(l)?l.discount?.base_price??'':l.unit_price??''),subtotal:String(l.subtotal??''),...(validSavedDiscount(l)?{discountKind:l.discount!.kind,discountValue:String(l.discount!.value)}:{})}))};}
 const roundReceipt=(value:number)=>Math.round(value*10000)/10000;
 function eligibleDiscountLines(draft:ReviewDraft){
@@ -82,6 +82,7 @@ export function applyReceiptTax(draft:ReviewDraft,previous:ReviewDraft,keepTotal
  let tax=mode==='MANUAL'?draft.tax:mode==='EXEMPT'?'0':'';
  try{
   const net=reviewNet(receiptEntryDraft(draft));
+  if(mode==='INCLUDED5'&&net!==null)tax=String(wholeDollar(net*1.05)-wholeDollar(net));
   if(mode==='ADD5'&&net!==null)tax=String(Math.sign(net)*Math.round(Math.abs(net)/20));
  }catch{/* Incomplete inputs must not produce a saved zero tax. */}
  let total=draft.total;
@@ -184,6 +185,65 @@ export function enteredSubtotal(draft:ReviewDraft){
  let subtotal=0,known=0,missing=0;
  for(const line of draft.lines){try{const amount=receiptHandling(line)==='CUSTODY_RELEASE'?0:parseAccountInput(line.subtotal);if(amount===null){missing++;continue;}subtotal+=amount;known++;}catch{missing++;}}
  return {subtotal:known?wholeDollar(subtotal):null,missing};
+}
+// Keep accounting, catalog comparisons and receipt storage on a net basis.
+// Convert only at the editor boundary, preserving in-progress decimal input.
+type PriceKey='unit_price'|'subtotal'|'discountValue';
+export function receiptGross(value:string){
+ try{const n=parseAccountInput(value);return n===null?'':String(roundReceipt(n*1.05));}catch{return value;}
+}
+export function receiptExclusive(value:string){
+ try{const n=parseAccountInput(value);return n===null?'':String(roundReceipt(n/1.05));}catch{return value;}
+}
+export function receiptPriceField(line:ReviewDraft['lines'][number],key:PriceKey,included:boolean){
+ const value=line[key]||'';
+ if(!included||key==='discountValue'&&line.discountKind!=='AMOUNT')return value;
+ const typed=line.priceInput?.[key];
+ return typed&&typed.net===value?typed.raw:receiptGross(value);
+}
+export function changeReceiptPriceField(draft:ReviewDraft,index:number,key:string,value:string){
+ const old=draft.lines[index];
+ const money=key==='unit_price'||key==='subtotal'||key==='discountValue'&&old.discountKind==='AMOUNT';
+ if(draft.entryMetadata?.taxPolicy!=='INCLUDED5'){
+  const next=changeReviewLine(draft,index,key,value);
+  if(money){
+   const line=next.lines[index];
+   line.priceInput={...line.priceInput,[key]:{raw:value,net:value}};
+  }
+  return next;
+ }
+ const net=money?receiptExclusive(value):value;
+ const next=changeReviewLine(draft,index,key,net);
+ const line=next.lines[index];
+ if(money)line.priceInput={...line.priceInput,[key]:{raw:value,net}};
+ if(['unit_price','quantity','discountKind','discountValue'].includes(key)){
+  const inputs={...line.priceInput};delete inputs.subtotal;
+  if(key==='discountKind')delete inputs.discountValue;
+  line.priceInput=inputs;
+  if(!line.discountValue?.trim()&&receiptHandling(line)!=='CUSTODY_RELEASE'){
+   try{
+    const price=parseAccountInput(receiptPriceField(line,'unit_price',true)),qty=parseAccountInput(line.quantity);
+    if(price!==null&&qty!==null){
+     const raw=String(roundReceipt(price*qty));
+     line.subtotal=receiptExclusive(raw);inputs.subtotal={raw,net:line.subtotal};
+    }
+   }catch{/* Invalid intermediate input stays visible for validation. */}
+  }
+ }
+ return next;
+}
+export function chooseReceiptTaxPolicy(draft:ReviewDraft,taxPolicy:ReceiptTaxPolicy){
+ let next={...draft,entryMetadata:{...draft.entryMetadata,taxPolicy}} as ReviewDraft;
+ // Reinterpret prices just typed on this draft. Saved and catalog prices are already net.
+ if(taxPolicy==='INCLUDED5'&&draft.entryMetadata?.taxPolicy!=='INCLUDED5'){
+  draft.lines.forEach((line,index)=>{
+   for(const key of ['unit_price','discountValue','subtotal'] as const){
+    const input=line.priceInput?.[key];
+    if(input&&input.raw===input.net&&input.net===line[key])next=changeReceiptPriceField(next,index,key,input.raw);
+   }
+  });
+ }
+ return next;
 }
 export function taxExclusivePrice(gross:string,rate:string){
  const price=parseAccountInput(gross),percent=parseAccountInput(rate);

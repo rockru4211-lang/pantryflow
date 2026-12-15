@@ -735,3 +735,37 @@ test('live release selection uses only a matching vendor and can return to regul
  x.find(n=>n.props?.['aria-label']==='第 1 筆 處理方式').props.onChange();
  assert.equal(x.states[1].lines[0].custody_reminder_id,'');assert.equal(x.states[1].lines[0].handling,'NORMAL');
 });
+test('tax-inclusive entry saves net prices and shows gross again, including freight and discount',async()=>{
+ const x=harness({manualEntry:true});
+ x.setSuppliers([{id:'s',name:'甲'}],true);x.effects[1]();await settle();
+ const base={...row,status:'UNCHECKED',tax:null,total:null};
+ x.states[0]=base;x.states[1]=h.reviewDraft(base);
+ const field=label=>x.find(n=>n.props?.['aria-label']===label);
+ const change=(label,value)=>field(label).props.onChange({target:{value}});
+ change('貨單計稅方式','INCLUDED5');
+ assert.equal(field('第 1 筆 含稅單價').props.value,'52.5');
+ change('第 1 筆 含稅單價','105');change('第 1 筆 數量','1');
+ assert.equal(x.states[1].total,'105');assert.equal(x.states[1].tax,'5');
+ assert.equal(field('貨單稅額').props.readOnly,true);
+ x.button('＋ 運費').props.onClick();
+ x.find(n=>n.props?.placeholder==='輸入金額').props.onChange({target:{value:'21'}});
+ assert.equal(x.states[1].total,'126');assert.equal(x.states[1].tax,'6');
+ x.button('折扣').props.onClick();change('整張折扣','21');x.button('套用折扣').props.onClick();
+ const saved=h.reviewPayload(base,x.states[1],true);
+ assert.equal(saved.total,105);assert.equal(saved.tax,5);assert.equal(saved.adjustment,-20);
+ assert.equal(saved.receipt_entry_metadata.taxPolicy,'INCLUDED5');
+ assert.equal(saved.lines[0].unit_price,100);assert.equal(saved.lines[1].subtotal,20);
+ const loaded=h.reviewDraft({...base,...saved});
+ assert.equal(h.receiptPriceField(loaded.lines[0],'unit_price',true),'105');
+ assert.equal(h.reviewPayload(base,loaded,true).total,105);
+});
+test('included mode handles late selection, rounding, and changing quantity without taxing twice',()=>{
+ const before=h.reviewDraft({...row,total:null,tax:null});
+ const typed=h.changeReceiptPriceField(before,0,'unit_price','100');
+ const draft=h.applyReceiptTax(h.chooseReceiptTaxPolicy(typed,'INCLUDED5'),typed);
+ assert.equal(draft.total,'200');assert.equal(draft.tax,'10');
+ assert.equal(draft.lines[0].unit_price,'95.2381');
+ const bulk=h.applyReceiptTax(h.changeReceiptPriceField(draft,0,'quantity','1000'),draft);
+ assert.equal(bulk.total,'100000');assert.equal(bulk.lines[0].subtotal,'95238.0952');
+ assert.equal(h.receiptPriceField(bulk.lines[0],'subtotal',true),'100000');
+});

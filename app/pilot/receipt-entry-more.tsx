@@ -23,12 +23,12 @@ export default function ReceiptEntryMore(props:{children?:ReactNode;storeId:stri
  },[open,recognition,props.batchId,retry]);
  return <div ref={root} className="receipt-entry-more"><button ref={trigger} type="button" className="receipt-more-trigger" aria-expanded={open} aria-controls={panelId} onClick={()=>{setOpen(v=>!v);setRecognition(false);}}>更多 <span aria-hidden="true">⌄</span></button>{open&&<div id={panelId} className="receipt-more-popover" aria-label="貨單更多設定" onClick={e=>{if(e.target instanceof Element&&e.target.closest('button[data-close-receipt-more]')){setOpen(false);trigger.current?.focus();}}} >
   {props.children}
-  <details className="receipt-more-recognition" onToggle={e=>setRecognition(e.currentTarget.open)}><summary>辨識資訊</summary>{recognition&&<div>
+  {!props.children&&<details className="receipt-more-recognition" onToggle={e=>setRecognition(e.currentTarget.open)}><summary>辨識資訊</summary>{recognition&&<div>
    {detail&&<p>上傳紀錄：{new Date(detail.batch.uploaded_at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})}</p>}
    {error&&<p role="alert">{error}<button type="button" onClick={()=>setRetry(v=>v+1)}>重新讀取</button></p>}
    <ReceiptRecognitionStatus storeId={props.storeId} batchId={props.batchId} disabled={!!props.disabled} hasSavedData={!!props.hasSavedData} onResult={props.onResult}/>
    <ReceiptPhotoTasks storeId={props.storeId} batchId={props.batchId} readOnly/>
    {props.showPhotoRequest!==false&&detail?.review_allowed&&!!detail.documents.length&&<RequestReceiptPhoto storeId={props.storeId} documents={detail.documents} onChanged={()=>setRetry(v=>v+1)}/>}
-  </div>}</details>
+  </div>}</details>}
  </div>}</div>;
 }
