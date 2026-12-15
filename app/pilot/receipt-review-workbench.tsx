@@ -293,7 +293,9 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   }catch(e){setError(e instanceof Error?e.message:'請檢查輸入');return;}
   if(continuePhoto){await samePhoto(data);return;}
   const key=JSON.stringify({storeId,batchId,targetStore,data});if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()};lock.current=true;setAction(targetStore!==storeId?'move':'save');setSaving(true);setError('');refreshEpoch.current++;setCandidate(null);
-  try{const saved=await (targetStore!==storeId?correctReceiptStore(storeId,batchId,targetStore,data,retry.current.id):saveReceiptReview(storeId,batchId,data,retry.current.id,!!(row.review_completed||row.entry_completed||row.received_at)));if(!alive.current)return;retry.current=null;draftRef.current={dirty:false,row:saved};setRow(saved);if(manualEntry&&confirming)loadCatalog();const fresh=reviewDraft(saved);writeDraft(fresh);setOriginal(JSON.stringify(fresh));setRemoved([]);setRetakeNeedsSave(false);window.dispatchEvent(new Event('custody-reminder-change'));onSaved(saved,false);if(targetStore!==storeId){window.dispatchEvent(new Event('receipt-store-change'));const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);else onClose();return;}const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);}
+  try{const saved=await (targetStore!==storeId?correctReceiptStore(storeId,batchId,targetStore,data,retry.current.id):saveReceiptReview(storeId,batchId,data,retry.current.id,!!(row.review_completed||row.entry_completed||row.received_at)));if(!alive.current)return;retry.current=null;draftRef.current={dirty:false,row:saved};setRow(saved);if(manualEntry&&(confirming||saved.review_completed||saved.entry_completed||saved.received_at)){
+    historyCache.current=null;historyRequest.current++;setHistoryLoading(false);setSuggestions({supplier:'',items:[]});loadCatalog(true);
+   }const fresh=reviewDraft(saved);writeDraft(fresh);setOriginal(JSON.stringify(fresh));setRemoved([]);setRetakeNeedsSave(false);window.dispatchEvent(new Event('custody-reminder-change'));onSaved(saved,false);if(targetStore!==storeId){window.dispatchEvent(new Event('receipt-store-change'));const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);else onClose();return;}const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);}
   catch(e){
    if(alive.current){
     const message=e&&typeof e==='object'&&'message' in e?String(e.message):String(e);
@@ -651,10 +653,11 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
          onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing){e.stopPropagation();e.preventDefault();closeSupplier();}}}/>}
         {existingChoice&&(existingChoice.is_active===false||existingChoice.is_removed)&&<small>同名廠商已停用或移除，請至供應商資料確認。</small>}
         {existingChoice&&existingChoice.name!==candidateName&&existingChoice.is_active!==false&&!existingChoice.is_removed&&<small>「{candidateName}」為「{existingChoice.name}」的別名</small>}
-        {mayCreate&&!existingChoice&&(creating||candidateName&&!supplierMatches.length)&&<div className="receipt-create-supplier">
+        {mayCreate&&!existingChoice&&creating&&<div className="receipt-create-supplier">
          <select aria-label="新供應商分類" value={newSupplierCategory} onChange={e=>e.target.value==='__add'?void editOption('category'):setNewSupplierCategory(supplierCategory(e.target.value))}><option value="">請選供應商分類</option>{categories.map(category=><option key={category}>{category}</option>)}<option value="__add">＋ 新增分類</option></select>
-         <button type="button" disabled={saving||!candidateName||!newSupplierCategory} onClick={()=>void createSupplier()}>{candidateName?'＋ 建立供應商「'+candidateName+'」':'建立並帶入'}</button>
+         <button type="button" disabled={saving||!candidateName||!newSupplierCategory} onClick={()=>void createSupplier()}>儲存並帶入</button>
         </div>}
+        {!creating&&mayCreate&&candidateName&&!supplierMatches.length&&!existingChoice&&<small>查無供應商</small>}
         {(!creating||candidateName)&&supplierMatches.map(s=><button type="button" key={s.id} onClick={()=>chooseSupplier(s.name)}>{s.name}</button>)}
         <button type="button" onClick={closeSupplier}>{creating?'取消':'收起'}</button>
        </div>}

@@ -39,21 +39,39 @@ async function confirmReceiptPrices(storeId:string,batchId:string,data:Json,alre
  const meta=data.receipt_entry_metadata;
  if(meta&&typeof meta==='object'&&!Array.isArray(meta)&&(meta.skipPrice===true||meta.nature==='贊助'))return;
  if(!alreadyPublished&&data.review_completed!==true&&data.entry_completed!==true&&data.checked!==true&&data.confirm_received!==true)return;
- let prompt='';
+ // Only comparable purchase lines need historical prices. Save the full original payload below.
+ const lines=data.lines.filter(line=>line&&typeof line==='object'&&!Array.isArray(line)
+  &&(!line.handling||line.handling==='NORMAL')&&typeof line.unit_price==='number'
+  &&typeof line.product_name==='string'&&line.product_name.trim()&&typeof line.unit==='string'&&line.unit.trim());
+ if(!lines.length)return;
+ let changes:ReceiptPriceChange[];
  try{
   const result=await operationDeadline(signal=>client.rpc('baihuayuan_receipt_price_changes',{
-   p_store_id:storeId,p_batch_id:batchId,p_data:{header:data.header,lines:data.lines},
-  }).abortSignal(signal),5000);
-  const changes=receiptReadRows<ReceiptPriceChange>(result);
-  if(changes.length)prompt=receiptPriceChangePrompt(changes);
- }catch{
-  prompt='目前無法比對原進價。要先儲存這張貨單嗎？';
+   p_store_id:storeId,p_batch_id:batchId,p_data:{header:data.header,lines},
+  }).abortSignal(signal),12000);
+  changes=receiptReadRows<ReceiptPriceChange>(result);
+ }catch(error){
+  // History is advisory. The write RPC independently checks permissions and revision.
+  if(error&&typeof error==='object'&&'code' in error&&error.code==='42501')throw error;
+  return;
  }
- if(prompt&&!window.confirm(prompt))throw Error('RECEIPT_PRICE_CHANGE_CANCELLED');
+ if(changes.length&&!window.confirm(receiptPriceChangePrompt(changes)))throw Error('RECEIPT_PRICE_CHANGE_CANCELLED');
 }
 export async function saveReceiptReview(storeId:string,batchId:string,data:Json,requestId:string,alreadyPublished=false){
  await confirmReceiptPrices(storeId,batchId,data,alreadyPublished);
- const r=await operationDeadline(signal=>client.rpc(data&&typeof data==='object'&&!Array.isArray(data)&&data.confirm_received===true?'receive_baihuayuan_receipt':data&&typeof data==='object'&&!Array.isArray(data)&&'removed_row_keys' in data?'save_baihuayuan_receipt_entry':'save_baihuayuan_receipt_review',{p_store_id:storeId,p_batch_id:batchId,p_data:data,p_request_id:requestId}).abortSignal(signal));if(r.error)throw r.error;if(!r.data||typeof r.data!=='object'||Array.isArray(r.data)||r.data.saved!==true)throw Error('SAVE_NOT_CONFIRMED');if(typeof window!=='undefined')window.dispatchEvent(new Event('custody-reminder-change'));return r.data.account as unknown as import('./receipt-review').ReviewAccount;}
+ const form=data&&typeof data==='object'&&!Array.isArray(data)?data:null;
+ const action=form?.confirm_received===true?'receive_baihuayuan_receipt':form&&'removed_row_keys' in form?'save_baihuayuan_receipt_entry':'save_baihuayuan_receipt_review';
+ const params={p_store_id:storeId,p_batch_id:batchId,p_data:data,p_request_id:requestId};
+ const write=()=>operationDeadline(signal=>client.rpc(action,params).abortSignal(signal));
+ let r=await write();
+ // A server-side statement cancellation rolled back. Reuse the same id, never retry a conflict.
+ if(r.error?.code==='57014')r=await write();
+ if(r.error)throw r.error;
+ if(!r.data||typeof r.data!=='object'||Array.isArray(r.data)||r.data.saved!==true
+  ||!r.data.account||typeof r.data.account!=='object'||Array.isArray(r.data.account))throw Error('SAVE_NOT_CONFIRMED');
+ if(typeof window!=='undefined')window.dispatchEvent(new Event('custody-reminder-change'));
+ return r.data.account as unknown as import('./receipt-review').ReviewAccount;
+}
 
 export async function beginReceiptManualReview(storeId:string,batchId:string){const r=await operationDeadline(signal=>client.rpc('begin_baihuayuan_receipt_manual_review',{p_store_id:storeId,p_batch_id:batchId}).abortSignal(signal));if(r.error)throw r.error;return r.data;}
 export async function addReceiptDraftRow(storeId:string,batchId:string,runId:string,requestId:string){const r=await operationDeadline(signal=>client.rpc('add_baihuayuan_receipt_draft_row',{p_store_id:storeId,p_batch_id:batchId,p_run_id:runId,p_request_id:requestId}).abortSignal(signal));if(r.error)throw r.error;return r.data;}

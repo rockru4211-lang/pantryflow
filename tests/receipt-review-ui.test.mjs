@@ -138,10 +138,14 @@ test('quick create supplier preserves invoice input on failure and retries once'
  const x=harness();x.setSuppliers([],true);x.effects[1]();await settle();
  x.find(n=>n.props?.['aria-label']==='貨單供應商').props.onChange({target:{value:'新廠商'}});
  x.find(n=>n.props?.['aria-label']==='貨單供應商').props.onFocus();
+ assert.equal(x.find(n=>n.props?.['aria-label']==='新供應商分類'),undefined);
+ assert.equal(x.button('儲存並帶入'),undefined);
+ x.button('＋ 新增廠商').props.onClick();
+ assert.equal(x.find(n=>n.props?.['aria-label']==='新廠商名稱').props.value,'新廠商');
  x.find(n=>n.props?.['aria-label']==='新供應商分類').props.onChange({target:{value:'酒水'}});
- x.fail(true);x.button('＋ 建立供應商「新廠商」').props.onClick();await settle();assert.equal(x.states[1].supplier,'新廠商');assert.equal(x.calls.length,0);
- x.fail(false);x.button('＋ 建立供應商「新廠商」').props.onClick();await settle();assert.equal(x.created.length,2);assert.equal(x.created[0].id,x.created[1].id);assert.equal(x.created[1].category,'酒水');assert.equal(x.find(n=>n.props?.['aria-label']==='編輯供應商分類').props.value,'酒水');
- x.find(n=>n.props?.['aria-label']==='貨單供應商').props.onFocus();assert.ok(x.button('新廠商'));assert.equal(x.button('＋ 建立供應商「新廠商」'),undefined);
+ x.fail(true);x.button('儲存並帶入').props.onClick();await settle();assert.equal(x.states[1].supplier,'新廠商');assert.equal(x.calls.length,0);
+ x.fail(false);x.button('儲存並帶入').props.onClick();await settle();assert.equal(x.created.length,2);assert.equal(x.created[0].id,x.created[1].id);assert.equal(x.created[1].category,'酒水');assert.equal(x.find(n=>n.props?.['aria-label']==='編輯供應商分類').props.value,'酒水');
+ x.find(n=>n.props?.['aria-label']==='貨單供應商').props.onFocus();assert.ok(x.button('新廠商'));assert.equal(x.button('儲存並帶入'),undefined);
 });
 
 test('loaded unnamed supplier is not an endless loading indicator',()=>{const x=harness();x.states[0]={...x.states[0],supplier_name:''};x.states[1]={...x.states[1],supplier:''};assert.equal(x.find(n=>n.props?.['aria-label']==='貨單供應商').props.value,'');assert.doesNotMatch(text(x.render()),/讀取貨單…/);});
@@ -280,7 +284,7 @@ test('supplier data resolving after initial receipt loading works even before th
 test('matching supplier alias offers the canonical choice without duplicate creation',async()=>{
  const x=harness();x.setSuppliers([{id:'canonical',name:'正式廠商',aliases:['舊別名']}],true);x.effects[1]();await settle();
  x.find(n=>n.props?.['aria-label']==='貨單供應商').props.onChange({target:{value:'舊別'}});
- assert.ok(x.button('正式廠商'));assert.equal(x.button('＋ 建立供應商「舊別」'),undefined);
+ assert.ok(x.button('正式廠商'));assert.equal(x.button('儲存並帶入'),undefined);
  x.button('正式廠商').props.onClick();assert.equal(x.states[1].supplier,'正式廠商');assert.equal(x.created.length,0);
 });
 
@@ -669,7 +673,7 @@ test('a known invoice alias selects its canonical supplier without a second reco
  const input=()=>x.find(n=>n.props?.['aria-label']==='貨單供應商');
  input().props.onChange({target:{value:'舊茶名'}});
  assert.match(text(x.render()),/「舊茶名」為「甲茶行」的別名/);
- assert.equal(x.button('＋ 建立供應商「舊茶名」'),undefined);
+ assert.equal(x.button('儲存並帶入'),undefined);
  input().props.onKeyDown({key:'Enter',nativeEvent:{isComposing:true},preventDefault(){}});
  assert.equal(input().props.value,'舊茶名');
  input().props.onKeyDown({key:'Enter',nativeEvent:{isComposing:false},preventDefault(){}});
@@ -689,9 +693,9 @@ test('explicit supplier creation supports partial matches, cancellation and dupl
  change('貨單供應商','北方');
  x.button('＋ 新增廠商').props.onClick();
  assert.equal(field('新廠商名稱').props.value,'北方');
- assert.equal(x.button('＋ 建立供應商「北方」').props.disabled,true);
+ assert.equal(x.button('儲存並帶入').props.disabled,true);
  change('新供應商分類','食材');
- x.button('＋ 建立供應商「北方」').props.onClick();await settle();
+ x.button('儲存並帶入').props.onClick();await settle();
  assert.equal(x.created.length,1);assert.equal(x.created[0].category,'食材');
  assert.equal(field('貨單供應商').props.value,'北方');
  assert.equal(x.states[1].lines[0].product_name,'麵粉');
