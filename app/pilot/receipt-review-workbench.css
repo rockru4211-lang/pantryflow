@@ -267,6 +267,5 @@
 .release-choice b{white-space:nowrap}
 @media(max-width:760px){.release-entry{grid-template-columns:1fr 1fr;gap:8px}}
 .receipt-review-workbench .receipt-item-picker .receipt-no-code{display:inline-block;margin-left:8px;padding:2px 6px;border-radius:4px;color:#785635;background:#f6ecdc}
-.receipt-review-workbench .receipt-item-picker .receipt-new-basis{display:flex;align-items:center;justify-content:space-between;padding:6px 10px}
 .receipt-review-workbench .receipt-item-picker button.receipt-create-option:not(:disabled){background:#f6ecdc}
 .receipt-review-workbench .receipt-code-added{color:#506a40;margin-left:6px}

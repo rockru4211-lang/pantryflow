@@ -802,13 +802,41 @@ test('history registers CP immediately, retains price in draft only and links th
 test('brand new catalog item waits for unit and uses the same request after network failure',async()=>{
  const {x,requests,offline}=instantCatalog(false);
  const add=()=>x.button('＋ 新增並編碼「測試蔬菜」');
- assert.equal(add().props.disabled,true);
- x.find(n=>n.props?.ariaLabel==='新品進貨單位').props.onChange('台斤');
- offline(true);await add().props.onClick();
+ assert.equal(add().props.disabled,false);
+ assert.equal(x.find(n=>n.props?.ariaLabel==='新品進貨單位'),undefined);
+ add().props.onClick();
+ assert.equal(requests.length,0);
+ assert.equal(add(),undefined);
+ const right=x.find(n=>n.props?.ariaLabel==='第 1 筆 單位');
+ offline(true);right.props.onChange('台斤');await right.props.onCommit('台斤');
+ assert.equal(requests[0].p_item.purchase_unit,'台斤');
  assert.equal(x.states[1].lines[0].product_name,'測試蔬菜');
  assert.match(text(x.render()),/尚未確認編碼結果/);
- offline(false);await add().props.onClick();
+ offline(false);x.find(n=>n.props?.['aria-label']==='第 1 筆 品名').props.onFocus({currentTarget:{select(){}}});
+ await add().props.onClick();
  assert.equal(requests[0].p_request_id,requests[1].p_request_id);
  assert.equal(x.states[1].lines[0].ingredient_code,'CP-0070');
  assert.equal(x.states[1].lines[0].unit_price,'');
+});
+test('only the confirmed right-hand unit registers the requested new item',async()=>{
+ const {x,requests}=instantCatalog(false);
+ const right=()=>x.find(n=>n.props?.ariaLabel==='第 1 筆 單位');
+ assert.equal(right().props.onCommit,undefined);
+ x.button('＋ 新增並編碼「測試蔬菜」').props.onClick();
+ assert.ok(x.button('取消新增'));
+ const unit=right();unit.props.onChange('台斤');await unit.props.onCommit('台斤');
+ assert.equal(requests.length,1);
+ assert.equal(x.states[1].lines[0].ingredient_code,'CP-0070');
+ assert.equal(x.states[1].lines[0].unit,'台斤');
+ assert.equal(right().props.onCommit,undefined);
+});
+test('cancelling or changing the name disarms automatic registration',()=>{
+ for(const cancel of [true,false]){
+  const {x,requests}=instantCatalog(false);
+  x.button('＋ 新增並編碼「測試蔬菜」').props.onClick();
+  if(cancel)x.button('取消新增').props.onClick();
+  else x.find(n=>n.props?.['aria-label']==='第 1 筆 品名').props.onChange({target:{value:'另一項'}});
+  const right=x.find(n=>n.props?.ariaLabel==='第 1 筆 單位');
+  assert.equal(right.props.onCommit,undefined);right.props.onChange('包');assert.equal(requests.length,0);
+ }
 });

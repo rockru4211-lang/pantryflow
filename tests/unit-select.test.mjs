@@ -49,3 +49,19 @@ test('同重量別名換算與歷史進貨配對保留原單位優先順序',()=
  assert.equal(pick('台斤'),'2');
  assert.equal(pick('臺斤'),undefined);
 });
+test('commit only fires on real selections and finished custom units',()=>{
+ const h=harness(),commits=[];h.props.onCommit=v=>commits.push(v);
+ h.find('select').props.onChange({target:{value:'公斤'}});
+ h.find('select').props.onChange({target:{value:'__other'}});
+ h.find('input').props.onChange({target:{value:'小'}});
+ h.find('input').props.onChange({target:{value:'小盒'}});
+ assert.deepEqual(commits,['公斤']);
+ h.find('input').props.onBlur();assert.deepEqual(commits,['公斤','小盒']);
+});
+test('moving to cancel while editing a custom unit does not register it',()=>{
+ const h=harness(),commits=[];h.props.onCommit=v=>commits.push(v);
+ h.find('select').props.onChange({target:{value:'__other'}});
+ h.find('input').props.onChange({target:{value:'半'}});
+ h.find('input').props.onBlur({relatedTarget:{closest:()=>true}});
+ assert.deepEqual(commits,[]);
+});
