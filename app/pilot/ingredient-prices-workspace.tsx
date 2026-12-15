@@ -7,6 +7,7 @@ import {supabase} from '@/lib/supabase-browser';
 import {catalogSupplyIndex,emptyPriceSheet,type PriceSheetData,type PriceSheetEdit,type PriceSupplierProfile} from '@/lib/ingredient-price-sheet';
 import {canData} from '@/lib/data-access';
 import CodeManagement from './code-management';
+import RecipeRowMenu from './recipe-row-menu';
 import CatalogPriceChanges from './catalog-price-changes';
 import {SupplyRecords,PriceChanges} from './ingredient-hub-records';
 import './code-management.css';
@@ -189,11 +190,13 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  const selected=activeBaseline.find(r=>r.source_row===supplyRow);
  if(store.role==='STAFF')return <p role="alert">請使用主管或行政帳號查看食材價格。</p>;
  return <div className="recipe-workspace ingredient-prices-workspace"><div className={tab==='prices'?'price-hub-reading':undefined}>
- <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['codes','編碼管理'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);if(sharedStore&&id!=='codes')void loadBaseline();void reload().catch(()=>{});}}>{label}</button>)}</div>
+ <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);if(sharedStore&&id!=='codes')void loadBaseline();void reload().catch(()=>{});}}>{label}</button>)}</div>
  <header className="price-hub-heading"><h1>{tab==='changes'&&sharedStore?'價格漲跌':'食材價格表'} {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1> {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
   <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void loadBaseline();}}>歷史紀錄</button>
- </nav>}<button className="recipe-back" onClick={onBack}><ArrowLeft size={16}/>返回首頁</button></header>
+ </nav>}
+ {tab==='prices'&&<RecipeRowMenu label="食材價格表更多操作"><button type="button" onClick={()=>setTab('codes')}>跨店品項核對</button></RecipeRowMenu>}
+ <button className="recipe-back" onClick={tab==='codes'?()=>setTab('prices'):onBack}><ArrowLeft size={16}/>{tab==='codes'?'返回食材價格':'返回首頁'}</button></header>
  {error&&!syncing&&<div className="recipe-alert" role="alert">{error}{loaded&&'目前保留已顯示的資料與編輯內容。'}<button className="text-button" onClick={()=>void reload().catch(()=>{})}>重新同步</button></div>}
  {tab==='codes'&&<CodeManagement embedded store={store} onBack={onBack} onPrices={()=>setTab('prices')} onRecipes={()=>{}} onProducts={()=>{}}/>}
  {!loaded&&(!error||syncing)&&!sharedStore&&tab!=='prices'&&tab!=='codes'&&<p role="status">讀取紀錄中…</p>}
