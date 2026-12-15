@@ -201,7 +201,10 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  {tab==='codes'&&<CodeManagement embedded store={store} onBack={onBack} onPrices={()=>setTab('prices')} onRecipes={()=>{}} onProducts={()=>{}}/>}
  {!loaded&&(!error||syncing)&&!sharedStore&&tab!=='prices'&&tab!=='codes'&&<p role="status">讀取紀錄中…</p>}
  {selected&&supply&&<SupplyRecords key={selected.source_row} data={catalog} members={supply.rows.get(selected.source_row)||[]} code={selected.item_code!} label={selected.display_name||selected.item_name} supplier={selected.supplier_name} save={save} disabled={!!error||!selected.can_manage||!!selected.archived} onClose={()=>showSupply(undefined)}/>}
- {tab==='changes'&&sharedStore&&hasBaseline&&<CatalogPriceChanges items={activeBaseline}/>}
+ {tab==='changes'&&sharedStore&&hasBaseline&&<CatalogPriceChanges items={activeBaseline} storeId={store.id}
+  onReview={(start,end,review)=>setBaseline(prev=>prev?.map(item=>({...item,
+   purchase_history:item.purchase_history?.map(p=>p.token===end?{...p,reviews:{...p.reviews,[start]:review}}:p)
+  }))??prev)}/>}
  {tab==='changes'&&sharedStore&&hasBaseline&&baselineError&&<p role="alert">最新進價讀取失敗，仍顯示上次資料。<button onClick={()=>void loadBaseline()}>重試</button></p>}
  {tab==='changes'&&!sharedStore&&loaded&&<PriceChanges data={catalog} codes={supply?.display}/>}
  {(tab==='prices'||tab==='changes')&&sharedStore&&!hasBaseline&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {priceRange,catalogChanges} from '../lib/catalog-price-history.ts';
+import {priceRange,catalogChanges,reviewFor,discountHint} from '../lib/catalog-price-history.ts';
 
 const point=(date,price,store='A',supplier='測試')=>({date,price,store,supplier,live:true});
 const item=(prices,code='CP-0010')=>({item_code:code,item_name:'測試原料',purchase_unit:'桶',specification:'18L',supplier_name:'測試',purchase_history:prices});
@@ -32,4 +32,16 @@ test('date periods use Taipei calendar dates, clamp month ends and year boundari
  assert.equal(priceRange('2026-12-15','3'),'2026-09-15');
  assert.equal(priceRange('2024-08-31','6'),'2024-02-29');
  assert.equal(priceRange('2026-01-31','3'),'2025-10-31');
+});
+test('discount evidence does not mute an increase until the matching pair is reviewed',()=>{
+ const a={...point('2026-10-01',800),token:'a',base:1000};
+ const b={...point('2026-11-01',1000),token:'b',base:1000};
+ assert.match(discountHint(a,b),/期初有折扣/);
+ assert.match(discountHint({...a,base:undefined},b),/未記錄/);
+ assert.equal(reviewFor(a,b).quiet,false);
+ const reviewed={...b,reviews:{a:{reason:'前次優惠',note:'核對',revision:1}}};
+ assert.equal(reviewFor(a,reviewed).quiet,true);
+ assert.equal(reviewFor({...a,token:'c'},reviewed).review,undefined);
+ assert.equal(reviewFor(a,{...b,reviews:{a:{reason:'廠商調漲'}}}).quiet,false);
+ assert.equal(read([item([a,reviewed])])[0].percent,25);
 });

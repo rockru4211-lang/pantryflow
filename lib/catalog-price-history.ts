@@ -1,6 +1,7 @@
 import {measureUnit} from './measure-unit.ts';
 
-export type PurchasePoint={date:string;price:number;store:string;supplier:string;live:boolean};
+export type PriceReview={reason:string;note:string;revision:number};
+export type PurchasePoint={token?:string;batch?:string;base?:number;reviews?:Record<string,PriceReview>;date:string;price:number;store:string;supplier:string;live:boolean};
 type Item={item_code?:string|null;item_name:string;display_name?:string|null;purchase_unit:string;specification:string;supplier_name:string;archived?:boolean;purchase_history?:PurchasePoint[]};
 export type Period='month'|'3'|'6'|'custom';
 export function priceRange(today:string,period:Exclude<Period,'custom'>){
@@ -43,4 +44,15 @@ export function catalogChanges(items:Item[],from:string,to:string,store:string,s
     unit:measureUnit(item.purchase_unit),spec:item.specification,supplier,latest,opening,history,...result}];
   });
  }).sort((a,b)=>(sort==='date'?0:sort==='asc'?a.percent-b.percent:b.percent-a.percent)||b.latest.date.localeCompare(a.latest.date)||a.id.localeCompare(b.id));
+}
+
+export function reviewFor(opening:PurchasePoint,latest:PurchasePoint){
+ const review=opening.token?latest.reviews?.[opening.token]:undefined;
+ return {review,quiet:review?.reason==='前次優惠'&&latest.price>opening.price};
+}
+export function discountHint(a:PurchasePoint,b:PurchasePoint){
+ if(a.base==null||b.base==null)return '部分原價未記錄，請核對原單。';
+ if(a.base===b.base&&a.price<a.base&&b.price===b.base)return '兩筆原價相同，期初有折扣，本次按原價進貨。';
+ if(a.base===b.base&&a.price!==b.price)return '兩筆原價相同，實際進價差異來自折扣。';
+ return '';
 }

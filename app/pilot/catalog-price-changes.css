@@ -21,3 +21,21 @@
 .cp-history{border-left:3px solid #98745c;padding:4px 12px;text-align:left}
 .cp-history table{margin-top:10px;font-size:14px}
 .cp-history :is(td,th){padding:9px 12px}
+.cp-changes .cp-main>td,.cp-changes .cp-scroll>table>thead th{padding:12px 10px}
+.cp-changes .cp-main>td:first-child{white-space:normal;max-width:320px}
+.cp-done,.cp-pending{display:inline-block;border-radius:16px;padding:4px 12px;font-size:14px}
+.cp-done,.cp-hint{background:#eef3e9;color:#405d30}
+.cp-pending{background:#fff3da;color:#8d5100}
+.cp-review{white-space:normal;margin-bottom:20px}
+.cp-pair{display:grid;gap:14px;grid-template-columns:1fr 1fr}
+.cp-pair section{border:1px solid #dfd4cb;border-radius:9px;overflow:hidden}
+.cp-pair section>:is(header,div){display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 15px}
+.cp-pair header{background:#f9f5ef;min-height:42px}
+.cp-pair section>div:last-child{border-top:1px solid #eee5dd;padding-block:12px}
+.cp-hint{border-radius:7px;margin:10px 0;padding:10px 14px}
+.cp-notes{display:grid;grid-template-columns:1fr 3fr auto;gap:12px;align-items:end;margin-top:14px}
+.cp-notes label{display:grid;gap:6px;font-weight:600}
+.cp-notes :is(select,input,button){width:100%;height:42px;border-radius:7px;border:1px solid #daccc2;padding:0 12px;background:white;color:inherit;font-size:15px;font-weight:400}
+.cp-notes button{background:#735443;color:white;cursor:pointer;padding-inline:25px}
+.cp-notes button:disabled{opacity:.7;cursor:default}
+@media(max-width:850px){.cp-review{max-width:76vw}.cp-pair,.cp-notes{grid-template-columns:1fr}}
