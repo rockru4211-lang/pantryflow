@@ -1,3 +1,4 @@
+import {measureUnit} from './measure-unit.ts';
 import {ingredientDraft,ingredientSourcePriority,formatPurchaseSpecification,usesPackageSpecification,ingredientPurchase,type IngredientMaster,type IngredientSource,type IngredientDraft} from './ingredient-catalog.ts';
 import {recipeFactor,recipeUnit,type RecipePurchase} from './recipe-model.ts';
 import {purchaseUnitPrice,type CostQuote} from './cost-price.ts';
@@ -481,4 +482,75 @@ export function priceReviewBundles(entries:SheetOfferEntry[]){
    ||(a.offer?.receipt&&b.offer?.receipt?compareReceiptPrices(a.offer.receipt,b.offer.receipt):0)
    ||backofficeReceiptName(b.row,b.offer).length-backofficeReceiptName(a.row,a.offer).length||(a.row.ingredient_code||a.row.id).localeCompare(b.row.ingredient_code||b.row.id);
  }));
+}
+
+// Only unique, store-local identities are writable. Legacy keys stay internal.
+type SupplyItem={source_row:number;item_code?:string|null;legacy_item_code?:string|null;item_name:string;supplier_name:string;specification:string;purchase_unit:string;catalog_aliases?:{legacy?:string;code?:string}[]};
+const supplyKey=(value?:string|null)=>value?.normalize('NFKC').trim().toLowerCase()||'';
+export function catalogSupplyIndex(items:SupplyItem[],data:PriceSheetData){
+ const byCode=new Map<string,Set<PriceIngredient>>(),bySource=new Map<string,Set<PriceIngredient>>();
+ const add=(map:typeof byCode,key:string,row:PriceIngredient)=>{
+  if(!key)return;
+  if(!map.has(key))map.set(key,new Set());
+  map.get(key)!.add(row);
+ };
+ const basis=(name:string,supplier:string,unit:string,spec?:string)=>JSON.stringify([name,supplier,measureUnit(unit),spec].map(supplyKey));
+ for(const row of data.ingredients){
+  for(const code of [row.ingredient_code,row.canonical_code,row.original_display_code])if(code)add(byCode,code,row);
+  for(const s of row.sources||[])if(s.receipt_unit&&s.name&&s.supplier_key){
+   add(bySource,basis(s.name,s.receipt_supplier||s.supplier_name,s.receipt_unit,s.source_ref?.specification),row);
+  }
+ }
+ const rows=new Map<number,PriceIngredient[]>(),codes=new Map<string,Set<string>>();
+ for(const item of items){
+  const code=item.item_code;
+  if(!code||!/^CP-\d+$/.test(code))continue;
+  const hits=new Set([code,item.legacy_item_code]
+   .flatMap(key=>key?[...(byCode.get(key)||[])]:[]));
+  if(!hits.size)for(const alias of item.catalog_aliases||[]){
+   for(const key of [alias.legacy,alias.code])if(key)for(const row of byCode.get(key)||[])hits.add(row);
+  }
+  if(!hits.size&&item.purchase_unit){
+   for(const row of bySource.get(basis(item.item_name,item.supplier_name,item.purchase_unit,item.specification))||[])hits.add(row);
+  }
+  const members=[...hits];
+  if(new Set(members.map(r=>r.canonical_ingredient_id||r.id)).size!==1)continue;
+  rows.set(item.source_row,members);
+  for(const member of members){
+   if(!codes.has(member.id))codes.set(member.id,new Set());
+   codes.get(member.id)!.add(code);
+  }
+ }
+ const display=new Map<string,string>();
+ for(const [id,keys] of codes)if(keys.size===1)display.set(id,[...keys][0]);
+ const stopped=new Map<number,string>();
+ for(const [key,members] of rows){
+  if(members.some(m=>!display.has(m.id))){rows.delete(key);continue;}
+  const states=data.supply_states.filter(s=>s.stopped&&members.some(m=>m.id===s.ingredient_id));
+  if(states.length)stopped.set(key,states.some(s=>s.supplier_key==='*')?'本店已停用':states.map(s=>s.supplier_name+' 停供').join('、'));
+ }
+ return {rows,display,stopped};
+}
+
+export function supplyScopes(members:PriceIngredient[],data:PriceSheetData,preferred:string){
+ const options=new Map<string,{row:PriceIngredient;key:string;name:string;state?:SupplyState}>();
+ const root=members.find(m=>!m.canonical_ingredient_id||m.canonical_ingredient_id===m.id)||members[0];
+ if(!root)return [];
+ for(const m of members)for(const {key,name} of supplierOptions(m))options.set(key,{row:m,key,name});
+ const vendors=data.suppliers.filter(v=>supplyKey(v.name)===supplyKey(preferred));
+ if(vendors.length===1&&![...options.values()].some(v=>supplyKey(v.name)===supplyKey(preferred))){
+  const key='id:'+vendors[0].id;
+  if(!options.has(key))options.set(key,{row:root,key,name:vendors[0].name});
+ }
+ options.set('*',{row:root,key:'*',name:'本店整項食材'});
+ for(const state of data.supply_states){
+  const row=members.find(m=>m.id===state.ingredient_id);
+  if(!row)continue;
+  const key=state.supplier_key;
+  const prev=options.get(key);
+  if(prev?.state&&prev.row.id!==row.id)options.set(prev.row.id+key,prev);
+  options.set(key,{row,key,name:key==='*'?'本店整項食材':state.supplier_name,state});
+ }
+ const rank=(name:string,key:string)=>key==='*'?2:supplyKey(name)===supplyKey(preferred)?0:1;
+ return [...options.values()].sort((a,b)=>rank(a.name,a.key)-rank(b.name,b.key));
 }

@@ -4,7 +4,7 @@ import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft} from 'lucide-react';
 import {appError,canExportData,type AppStore} from '@/lib/app-workspace';
 import {supabase} from '@/lib/supabase-browser';
-import {emptyPriceSheet,type PriceSheetData,type PriceSheetEdit,type PriceSupplierProfile} from '@/lib/ingredient-price-sheet';
+import {catalogSupplyIndex,emptyPriceSheet,type PriceSheetData,type PriceSheetEdit,type PriceSupplierProfile} from '@/lib/ingredient-price-sheet';
 import {canData} from '@/lib/data-access';
 import CodeManagement from './code-management';
 import {SupplyRecords,PriceChanges} from './ingredient-hub-records';
@@ -39,6 +39,7 @@ function priceReadError(error:unknown,status?:number){
 }
 export default function IngredientPricesWorkspace(props:Props){return <IngredientSession key={props.store.id} {...props}/>;}
 function IngredientSession({store,onBack,registerLeave,initialTab='prices',backoffice=false}:Props){
+ const [supplyRow,showSupply]=useState<number>();
  const [tab,setTab]=useState<string>(initialTab);
  const [priceView,setPriceView]=useState<'current'|'history'>('current');
  const [baseline,setBaseline]=useState<PurchaseBaselineRow[]|null>();
@@ -183,9 +184,11 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
    (row.canonical_ingredient_id||row.id)===saved.id?{...row,recipe_aliases:saved.recipe_aliases}:row)}));
   await reload(true).catch(()=>{if(mounted.current)setError('別名已儲存，最新食材資料暫時讀取不到。');});
  }
+ const supply=useMemo(()=>sharedStore&&baseline&&loaded?catalogSupplyIndex(baseline,catalog):undefined,[sharedStore,baseline,catalog,loaded]);
+ const selected=activeBaseline.find(r=>r.source_row===supplyRow);
  if(store.role==='STAFF')return <p role="alert">請使用主管或行政帳號查看食材價格。</p>;
  return <div className="recipe-workspace ingredient-prices-workspace"><div className={tab==='prices'?'price-hub-reading':undefined}>
- <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['codes','編碼管理'],['supply','供應紀錄'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);void reload().catch(()=>{});}}>{label}</button>)}</div>
+ <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['codes','編碼管理'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);void reload().catch(()=>{});}}>{label}</button>)}</div>
  <header className="price-hub-heading"><h1>食材價格表 {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1> {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
   <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void loadBaseline();}}>歷史紀錄</button>
@@ -193,16 +196,16 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  {error&&!syncing&&<div className="recipe-alert" role="alert">{error}{loaded&&'目前保留已顯示的資料與編輯內容。'}<button className="text-button" onClick={()=>void reload().catch(()=>{})}>重新同步</button></div>}
  {tab==='codes'&&<CodeManagement embedded store={store} onBack={onBack} onPrices={()=>setTab('prices')} onRecipes={()=>{}} onProducts={()=>{}}/>}
  {!loaded&&(!error||syncing)&&tab!=='prices'&&tab!=='codes'&&<p role="status">讀取紀錄中…</p>}
- <div hidden={tab!=='supply'}>{loaded&&<SupplyRecords data={catalog} save={save} disabled={!!error}/>}</div>
- {tab==='changes'&&loaded&&<PriceChanges data={catalog}/>}
+ {selected&&supply&&<SupplyRecords key={selected.source_row} data={catalog} members={supply.rows.get(selected.source_row)||[]} code={selected.item_code!} label={selected.display_name||selected.item_name} supplier={selected.supplier_name} save={save} disabled={!!error||!selected.can_manage||!!selected.archived} onClose={()=>showSupply(undefined)}/>}
+ {tab==='changes'&&loaded&&<PriceChanges data={catalog} codes={supply?.display}/>}
  {tab==='prices'&&sharedStore&&!hasBaseline&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
 
- {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} save={saveBaseline} create={baseline.some(row=>row.can_manage)?createBaseline:undefined} saveUnits={async changes=>{
+ {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable onSupply={supply?showSupply:undefined} stopped={supply?.stopped} storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} save={saveBaseline} create={baseline.some(row=>row.can_manage)?createBaseline:undefined} saveUnits={async changes=>{
  const result=await operationDeadline(signal=>supabase.rpc('save_catalog_units' as never,{p_store_id:store.id,p_changes:changes} as never).abortSignal(signal));
  if(result.error||!Array.isArray(result.data))throw Error('換算未儲存');
  setBaseline(result.data as PurchaseBaselineRow[]);
  }}/>}
- {tab==='prices'&&hasBaseline&&priceView==='history'&&<PurchaseBaselineTable storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} archived save={saveBaseline}/>}
+ {tab==='prices'&&hasBaseline&&priceView==='history'&&<PurchaseBaselineTable onSupply={supply?showSupply:undefined} stopped={supply?.stopped} storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} archived save={saveBaseline}/>}
  {!sharedStore&&<div hidden={tab!=='prices'}>{user&&<IngredientPriceSheet backoffice={backoffice} countDisplay={countDisplay} posStoreId={store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name)?store.id:undefined} cloudDraft={cloudDraft} key={`${store.id}:${user}`} draftKey={`ingredient-sheet:${store.id}:${user}`} data={catalog} supplierProfiles={supplierProfiles} loaded={loaded} failed={!!error} syncing={syncing} canExport={canExportData(store)} save={save} saveRecipeAlias={saveRecipeAlias} registerLeave={registerLeave}/>}</div>}
  </div></div>;
 }

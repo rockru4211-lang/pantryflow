@@ -37,7 +37,7 @@ const categories=['食材','耗材','酒水'] as const;
 const emptyNewItem={item_name:'',category:'食材' as PurchaseBaselineRow['category'],supplier_name:'',specification:'',purchase_unit:''};
 export type NewPurchaseCatalogItem=typeof emptyNewItem;
 
-export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=false,save,saveUnits,create,storeName}:{storeId?:string;onCatalog?:(rows:PurchaseBaselineRow[])=>void;create?:(item:NewPurchaseCatalogItem,requestId:string)=>Promise<void>;storeName?:string;saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
+export default function PurchaseBaselineTable({rows,onSupply,stopped,storeId,onCatalog,archived=false,save,saveUnits,create,storeName }:{onSupply?:(key:number)=>void;stopped?:Map<number,string>;storeId?:string;onCatalog?:(rows:PurchaseBaselineRow[])=>void;create?:(item:NewPurchaseCatalogItem,requestId:string)=>Promise<void>;storeName?:string;saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
  const [supplier,setSupplier]=useState('');
  const [newItem,setNewItem]=useState<NewPurchaseCatalogItem|null>(null);
  const [createRequest,setCreateRequest]=useState('');
@@ -62,6 +62,7 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
+ const [onlyStopped,filterStopped]=useState(false);
  const [pending,filterPending]=useState(false);
  const [unitEdit,editUnits]=useState(false);
  const [changes,change]=useState<Record<number,{id:number;revision:number;amount:string;unit:string}>>({});
@@ -103,8 +104,8 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
  const suppliers=[...new Set(visible.map(row=>row.supplier_name))];
  const groups=new Map<string,PurchaseBaselineRow[]>();
  for(const row of visible){
-  if((pending&&row.cost_amount)||(supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
-   (query&&!normalize([itemName(row),row.store_alias,row.item_name,row.specification,row.item_code,row.legacy_item_code,...(row.catalog_aliases||[]).flatMap(a=>[a.name,a.display,a.code,a.legacy])].join(' ')).includes(query)))continue;
+  if((onlyStopped&&!stopped?.has(row.source_row))||(pending&&row.cost_amount)||(supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
+   (query&&!normalize([itemName(row),stopped?.get(row.source_row),row.store_alias,row.item_name,row.specification,row.item_code,...(row.catalog_aliases||[]).flatMap(a=>[a.name,a.display,a.code])].join(' ')).includes(query)))continue;
   const group=groups.get(row.supplier_name)||[];
   group.push(row);
   groups.set(row.supplier_name,group);
@@ -127,7 +128,7 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
      換算狀態:!r.purchase_unit?'待補進貨單位':!r.cost_amount?'待換算':cost===null?'待補進價':'已換算',
      '單杯量（ml）':r.glass_ml??null,單杯成本:cost!=null&&r.glass_ml?cost*r.glass_ml:null,
      '贈飲量（ml）':r.gift_ml??null,贈飲成本:cost!=null&&r.gift_ml?cost*r.gift_ml:null,
-     狀態:status,舊編號:r.legacy_item_code||'',替代品編號:rows.find(v=>v.source_row===r.substitute_row)?.item_code||''
+     狀態:status,供應異動:stopped?.get(r.source_row)||'',替代品編號:rows.find(v=>v.source_row===r.substitute_row)?.item_code||''
     };
    });
    const sheet=x.utils.json_to_sheet(records);
@@ -141,7 +142,7 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
   }catch{report('匯出失敗，請重新嘗試。');}finally{setExporting(false);}
  }
  const replacementOptions=editor?rows.filter(row=>!row.archived&&row.source_row!==editor.row.source_row&&
-  (String(row.source_row)===replacement||normalize([itemName(row),row.supplier_name,row.item_code,row.legacy_item_code,...(row.catalog_aliases||[]).flatMap(a=>[a.name,a.display,a.code,a.legacy])].join(' ')).includes(normalize(replacementQuery)))):[];
+  (String(row.source_row)===replacement||normalize([itemName(row),row.supplier_name,row.item_code,...(row.catalog_aliases||[]).flatMap(a=>[a.name,a.display,a.code])].join(' ')).includes(normalize(replacementQuery)))):[];
  return <section className="ingredient-price-sheet purchase-baseline" aria-label={archived?"移至歷史的共用品項":"使用中共用品項"}>
   <div className="purchase-baseline-filters">
    <input type="search" aria-label="搜尋共用品名、品號或規格" placeholder="搜尋品名、品號或規格" value={search} onChange={event=>setSearch(event.target.value)}/>
@@ -151,6 +152,7 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
    <select aria-label="品項分類" value={category} onChange={event=>setCategory(event.target.value)}>
     <option value="">全部分類</option>{categories.map(name=><option key={name}>{name}</option>)}
    </select>
+   {(onlyStopped||visible.some(r=>stopped?.has(r.source_row)))&&<button type="button" className="pending-filter" aria-pressed={onlyStopped} onClick={()=>filterStopped(!onlyStopped)}>已停供 {visible.filter(r=>stopped?.has(r.source_row)).length}</button>}
    {!archived&&<button className="pending-filter" aria-pressed={pending} onClick={()=>filterPending(!pending)}>待換算 {visible.filter(r=>!r.cost_amount).length}</button>}
    {!archived&&<button type="button" className="catalog-export" title="依目前篩選匯出 Excel，包含已收合的供應商" disabled={exporting||!exportRows.length||!!Object.keys(changes).length} onClick={()=>void exportDetails()}>{exporting?'匯出中…':'匯出明細（'+exportRows.length+'）'}</button>}
    {Object.keys(changes).length>0&&<small>請先儲存或取消換算編輯再匯出</small>}
@@ -169,8 +171,9 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
      const cost=row.listed_price!=null&&Number(d.amount)>0&&d.unit.trim()?row.listed_price/Number(d.amount):null;
      const substitute=rows.find(candidate=>candidate.source_row===row.substitute_row);
      return <tr key={row.source_row} className="ingredient-baseline-row">
-     <td className="purchase-baseline-code">{row.item_code||<small>待對應</small>}</td><td><b>{itemName(row)}</b>{row.category==='酒水'&&row.store_alias&&row.store_alias!==row.item_name&&<small className="purchase-baseline-detail">門市別名 · {row.store_alias}</small>}<small className="purchase-baseline-detail">{[row.category,row.specification].filter(Boolean).join(' · ')}</small>
+     <td className="purchase-baseline-code">{onSupply&&!row.can_manage?<button type="button" className="text-button" onClick={()=>onSupply(row.source_row)}>{row.item_code}</button>:row.item_code||<small>待對應</small>}</td><td><b>{itemName(row)}</b>{row.category==='酒水'&&row.store_alias&&row.store_alias!==row.item_name&&<small className="purchase-baseline-detail">門市別名 · {row.store_alias}</small>}<small className="purchase-baseline-detail">{[row.category,row.specification].filter(Boolean).join(' · ')}</small>
       {row.display_name&&row.display_name!==row.item_name&&<small className="purchase-baseline-detail">貨單品名 {row.item_name}</small>}
+      {stopped?.has(row.source_row)&&<small className="purchase-baseline-detail text-red-700">{stopped.get(row.source_row)}</small>}
       {substitute&&<small className="purchase-baseline-detail">替代品 {itemName(substitute)} · {substitute.supplier_name}{substitute.archived?'（已移至歷史）':''}</small>}
      </td>
      <td className="purchase-baseline-price">{row.listed_price===null?'待補':money.format(row.listed_price)}<small>／{measureUnit(row.purchase_unit)||'待補'}</small></td>
@@ -180,6 +183,7 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
       {!archived&&row.glass_ml&&row.gift_ml&&cost!==null&&<small className="purchase-baseline-detail">單杯 {money.format(cost*row.glass_ml)}<br/>贈飲 {money.format(cost*row.gift_ml)}</small>}</td>
      {!archived&&<td>{row.listed_purchase_date||'—'}</td>}
      {manageable&&<td>{row.can_manage&&<RecipeRowMenu label={`${itemName(row)} 的操作`}>
+      {onSupply&&<button type="button" disabled={unitEdit} onClick={()=>onSupply(row.source_row)}>{archived?'查看供應異動':stopped?.has(row.source_row)?'恢復供應／備註':'停供／供應狀態'}</button>}
       {archived?<button type="button" onClick={()=>open(row,'restore')}>恢復使用</button>:<>
        <button type="button" onClick={()=>open(row,'edit')}>編輯品項</button>
        {storeId&&onCatalog&&<button type="button" disabled={unitEdit} onClick={()=>setSelection({row,action:'merge'})}>合併品項</button>}
