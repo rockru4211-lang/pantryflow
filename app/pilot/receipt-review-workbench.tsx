@@ -24,12 +24,14 @@ import {supplierReceiptCategories,supplierReceiptCategory,supplierItems,applySup
 import {SUPPLIER_CATEGORIES,supplierCategory,type SupplierCategory} from '@/lib/supplier-categories';
 import './receipt-review-workbench.css';
 type Props={storeId:string;batchId:string;initialRowKey?:string;nextId:string|null;previousId?:string|null;positionLabel?:string;onNavigate?:(id:string,created?:ReviewAccount,removedId?:string)=>void;manualEntry?:boolean;onRemoved?:(id:string,number:string)=>void;onClose:()=>void;onSaved:(row:ReviewAccount,next:boolean)=>void};
+import {receiptReleaseOptions,releaseDraftLine} from '@/lib/receipt-supplier-items';
+import {useCustodyReminders} from './custody-reminder-badge';
 export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,nextId,previousId,positionLabel,onNavigate,manualEntry=false,onRemoved,onClose,onSaved}:Props){
  const [row,setRow]=useState<ReviewAccount|null>(null),[draft,writeDraft]=useState<ReviewDraft|null>(null),[original,setOriginal]=useState('');
  const [urls,setUrls]=useState<Record<string,string>>({}),[error,setError]=useState(''),[saving,setSaving]=useState(false),[reload,setReload]=useState(0);
  const dialog=useRef<HTMLDialogElement>(null),lock=useRef(false),retry=useRef<{key:string;id:string}|null>(null),alive=useRef(true);
  const [sourceVisible,setSourceVisible]=useState(true);
- const [suggestions,setSuggestions]=useState<{supplier:string;items:SupplierItem[]}>({supplier:'',items:[]}),[itemPicker,setItemPicker]=useState<number|null>(null),[historyError,setHistoryError]=useState('');
+ const [suggestions,setSuggestions]=useState<{supplier:string;items:SupplierItem[];balances?:ReviewAccount[];store?:string;batch?:string}>({supplier:'',items:[]}),[itemPicker,setItemPicker]=useState<number|null>(null),[historyError,setHistoryError]=useState('');
  const [uncertainFields,setUncertainFields]=useState<ReceiptField[]>([]);
  const historyRequest=useRef(0);
  const [sourceWidth,setSourceWidth]=useState(27);
@@ -71,6 +73,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  type Choice={kind:'nature'|'category';label:string};
  const [suppliers,setSuppliers]=useState<{store:string;rows:ReceiptSupplierChoice[];options?:Choice[]}>({store:storeId,rows:[]});
  const [supplierOpen,setSupplierOpen]=useState(false),[supplierError,setSupplierError]=useState('');
+ const balances=useCustodyReminders(storeId);
+
  const historyCache=useRef<SupplierItem[]|null>(null);
  const [knownUnits,setKnownUnits]=useState<{store:string;units:string[]}>({store:storeId,units:[]});
  const [removed,setRemoved]=useState<{line:ReviewDraft['lines'][number];index:number}[]>([]);
@@ -161,7 +165,11 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
 
  async function loadHistory(supplier:string){
   const sequence=++historyRequest.current;setHistoryLoading(true);setHistoryError('');
-  try{const items=historyCache.current??supplierItems(await readScopedReceiptAccounts(storeId,new AbortController().signal,'','',''),'',batchId);if(alive.current&&sequence===historyRequest.current){historyCache.current=items;setSuggestions({supplier,items:itemsForSupplier(items,exactReceiptSupplier(suppliersRef.current.rows,supplier)?.name||supplier)});}}
+  try{const records=historyCache.current?null:await readScopedReceiptAccounts(storeId,new AbortController().signal,'','','');
+   const items=historyCache.current??supplierItems(records||[],'',batchId);
+   if(alive.current&&sequence===historyRequest.current){
+
+    historyCache.current=items;setSuggestions({supplier,store:storeId,batch:batchId,balances:records?records.filter(r=>r.lines.some(l=>l.handling==='CUSTODY_RELEASE')):suggestions.balances,items:itemsForSupplier(items,exactReceiptSupplier(suppliersRef.current.rows,supplier)?.name||supplier)});}}
   catch{if(alive.current&&sequence===historyRequest.current)setHistoryError('歷史品項暫時無法讀取，仍可直接輸入。');}
   finally{if(alive.current&&sequence===historyRequest.current)setHistoryLoading(false);}
  }
@@ -255,6 +263,9 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  async function save(checked:boolean,next:boolean,finished=false,targetId?:string,continuePhoto=false){
   if(!row||!draft||lock.current)return;
   const catalog=matchingRef.current.store===storeId?matchingRef.current.catalog:undefined;
+  if(draft.lines.some(l=>l.releaseSupplier&&(!localStore||l.releaseSupplier!==canonicalSupplier||l.releaseDate&&draft.date&&draft.date<l.releaseDate))){
+   setError('供應商、門市或日期與原寄庫資料不符，請重新選取寄庫品項。');return;
+  }
   const resolvedDraft=catalog&&targetStore===storeId&&!row.received_at&&row.receipt_status!=='COMPLETED'&&!draft.entryMetadata?.equipment
    ?restoreReceiptSupplierAliases(draft,catalog,exactReceiptSupplier(suppliersRef.current.rows,draft.supplier)?.name||draft.supplier):draft;
   const previousLines=new Map(row.lines.map(line=>[line.row_key,line]));
@@ -341,6 +352,13 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   });
   setItemPicker(null);
  }
+ function addFreight(){
+  if(!draft||lock.current)return;
+  const existing=draft.lines.findIndex(line=>line.product_name==='運費'&&receiptHandling(line)==='FREIGHT');
+  if(existing>=0){setError('這張貨單已有運費，請直接修改該筆金額。');return;}
+  const fee={row_key:'local-fee-'+crypto.randomUUID(),product_name:'運費',unit:'筆',quantity:'1',specification:'',unit_price:'',subtotal:'',note:'',handling:'FREIGHT' as const,category:'其他'};
+  setDraft({...draft,lines:[...draft.lines,fee]});setError('');setItemPicker(null);
+ }
  function addRow(){
   if(!draft||lock.current)return;
   const line={row_key:`local-${crypto.randomUUID()}`,product_name:'',specification:'',unit:'',quantity:'',unit_price:'',subtotal:'',category:'待分類',note:''};
@@ -348,7 +366,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  }
  function removeRow(index:number){
   if(!draft||lock.current)return;
-  const line=draft.lines[index];if(!line||line.custody_posted||line.custody_reminder_id||line.custody_event_id)return;
+  const line=draft.lines[index];if(!line||line.custody_posted||(line.custody_reminder_id&&line.releaseStart==null)||line.custody_event_id)return;
   setRemoved(items=>[...items,{line,index}]);setDraft(d=>d?{...d,lines:d.lines.filter(l=>l.row_key!==line.row_key)}:d);setItemPicker(null);
  }
  function excludeCatalogRows(){
@@ -737,6 +755,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
       const canResolve=localStore&&!readOnly&&receiptHandling(line)==='NORMAL'&&!isFreightName(line.product_name)
        &&!receivingLocked&&row.receipt_status!=='COMPLETED';
       const allMatches=itemPicker===index&&canResolve?searchBaseline(query):[];
+      const releases=itemPicker===index&&canResolve&&!line.custody_reminder_id&&!line.custody_lot_id&&!line.custody_event_id&&!line.custody_posted
+       ?receiptReleaseOptions(suggestions.store===storeId&&suggestions.batch===batchId?suggestions.balances||[]:[],balances.rows,[canonicalSupplier,...selectedSupplier?.aliases||[]],query,batchId,draft.date).filter(option=>!draft.lines.some(l=>l.handling==='CUSTODY_RELEASE'&&(option.id?l.custody_reminder_id===option.id:l.product_name===option.name&&l.unit===option.unit&&l.specification===option.specification))):[];
       const quick=allMatches.slice(0,8);
       const known=(name:string,code?:string|null)=>!!purchaseCatalog?.some(item=>item.archived&&[item.item_name,item.display_name,item.item_code,item.legacy_item_code,...alternateNames(item)].some(n=>n&&(norm(n)===norm(name)||n===code)))||allMatches.some(item=>norm(catalogName(item))===norm(name)||!!code&&[item.item_code,item.legacy_item_code].includes(code));
       const ingredientMatches=itemPicker===index&&canResolve&&pickerCatalog?.store===storeId
@@ -765,12 +785,38 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
        :displayCode||(line.create_ingredient?'新增':line.ingredient_code);
 
       return <Fragment key={line.row_key}><tr data-receipt-row={line.row_key} tabIndex={-1} className={line.row_key===initialRowKey?'receipt-focused-row':undefined}>
+      {line.releaseStart!=null&&receiptHandling(line)==='CUSTODY_RELEASE'?<td colSpan={extraColumns?8:5}>
+       <div className="release-entry">
+        <div><strong>{line.product_name}</strong><small>{line.specification}</small>
+         <select aria-label={`第 ${index+1} 筆 處理方式`} value="CUSTODY_RELEASE" disabled={saving||receivingLocked||!!line.custody_posted} onChange={()=>updateLine(index,'handling','NORMAL')}>
+          <option value="CUSTODY_RELEASE">寄庫領回</option><option value="NORMAL">一般進貨</option>
+         </select> <small>本次不計款</small></div>
+        <div><small>{line.releaseDate?line.releaseDate+' 單上餘量':'寄庫帳餘量'}</small>{line.releaseStart} {line.unit}</div>
+        <label>本次領回<input autoFocus inputMode="decimal" aria-label={`第 ${index+1} 筆 本次領回`} value={line.quantity} disabled={saving||receivingLocked} onChange={e=>updateLine(index,'quantity',e.target.value)}/></label>
+        <label>領回後餘量（{line.unit}）<input inputMode="decimal" aria-label={`第 ${index+1} 筆 單上寄庫餘量`} value={line.custody_remaining??''} placeholder="自動計算" onChange={e=>updateLine(index,'custody_remaining',e.target.value)}/></label>
+       </div>
+       {Number(line.quantity)>line.releaseStart&&<small role="alert">本次領回超過寄庫餘量</small>}
+       {!!line.custody_reminder_id&&line.quantity&&Number(line.custody_remaining)!==Math.round((line.releaseStart-Number(line.quantity))*10000)/10000&&<small>單上餘量已修改，寄庫帳依領回數量扣除。</small>}
+      </td>:line.product_name==='運費'&&line.quantity==='1'&&line.unit==='筆'&&!line.discountValue&&receiptHandling(line)==='FREIGHT'&&!extraColumns?<td colSpan={extraColumns?8:5}>
+       <div className="receipt-fee"><strong>運費</strong><small>計入貨單，不列入食材價格表</small>
+        <label>運費金額（未稅）<input autoFocus inputMode="decimal" value={line.unit_price} placeholder="輸入金額" onChange={e=>updateLine(index,'unit_price',e.target.value)}/></label>
+       </div>
+      </td>:<>
       {(['product_name','quantity','unit','specification','unit_price','subtotal'] as const).map((key,i)=><Fragment key={key}><td hidden={key==='specification'&&!extraColumns} className={key==='unit'&&needsCheck(index,key)?'receipt-needs-check':undefined} onBlur={key==='product_name'?e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setItemPicker(null);}:undefined}>{receiptHandling(line)==='CUSTODY_RELEASE'&&['unit_price','subtotal'].includes(key)?<span className="receipt-nonbilling">{key==='subtotal'?'本次不計款':'—'}</span>:key==='specification'?<ReceiptPackageInput label={`第 ${index+1} 筆 包裝內容`} value={line.specification} unit={line.unit} disabled={receivingLocked||!!line.custody_posted} onChange={value=>updateLine(index,'specification',value)}/>:key==='unit'?<UnitSelect ariaLabel={`第 ${index+1} 筆 單位`} required={false} units={[...costingUnits,...(knownUnits.store===storeId?knownUnits.units:[]),...draft.lines.map(l=>l.unit)]} onUnitAdded={unit=>setKnownUnits(old=>({store:storeId,units:[...new Set([...(old.store===storeId?old.units:[]),unit])]}))} value={line.unit} disabled={!!line.custody_posted||receivingLocked} onChange={value=>{setItemPicker(null);updateLine(index,'unit',value);}}/>:<input readOnly={key==='subtotal'&&!!line.discountValue?.trim()} disabled={!!line.custody_posted&&['quantity','unit'].includes(key)||receivingLocked&&['product_name','specification','quantity','unit'].includes(key)} aria-label={`第 ${index+1} 筆 ${['品名','數量','單位','包裝內容','未稅單價','未稅金額'][i]}`} inputMode={['quantity','unit_price','subtotal'].includes(key)?'decimal':undefined} className={needsCheck(index,key)?'receipt-needs-check':undefined} title={needsCheck(index,key)?'待核對，可先儲存':undefined} autoFocus={key==='product_name'&&line.row_key.startsWith('local-')&&!line.row_key.startsWith('local-catalog-')} autoComplete="off" placeholder={key==='product_name'?'輸入品名關鍵字':key==='unit_price'?'待補':key==='subtotal'?'—':undefined} onFocus={key==='product_name'?e=>{setActiveChoice(0);e.currentTarget.select();void showItems(index);}:()=>{setItemPicker(null);setSupplierOpen(false);}} onKeyDown={key==='product_name'?pickerKey:key==='subtotal'?e=>{
        if(e.key==='Enter'&&!e.nativeEvent.isComposing&&index===draft.lines.length-1&&line.product_name.trim()&&line.quantity.trim()&&row.receipt_status!=='COMPLETED'&&!receivingLocked){e.preventDefault();addRow();}
       }:undefined} value={key==='product_name'?receiptItemQuery(line[key]):line[key]} onChange={e=>{updateLine(index,key,e.target.value);if(key==='product_name'){setActiveChoice(0);setItemPicker(index);}}}/ >}{key==='product_name'&&itemPicker===index&&receiptItemQuery(line.product_name).trim().length>0&&<div className="receipt-item-picker" aria-label="品項快選" data-choice={activeChoice}>
-       {quick.map((item,pos)=><div className="catalog-option" key={item.source_row}><button type="button" className="receipt-quick-option" data-highlight={activeChoice===pos} key={item.source_row} onClick={()=>selectBaseline(item,index)}>
+       {releases.map((option,pos)=><button type="button" className="receipt-quick-option release-choice" key={'release-'+pos} data-highlight={activeChoice===pos}
+        onClick={()=>{
+         setDraft(d=>d?{...d,lines:d.lines.map((l,i)=>i===index?{...releaseDraftLine(l,option),releaseSupplier:canonicalSupplier}:l)}:d);
+         setItemPicker(null);
+        }}>
+        <span><strong>{option.name}</strong><small>{[option.specification,option.date?option.date+' 單上餘量':'寄庫帳餘量'].filter(Boolean).join(' · ')}</small></span>
+        <b>寄庫 · 剩餘 {option.remaining} {option.unit}</b>
+       </button>)}
+       {query&&balances.error&&<small>{balances.error}</small>}
+       {quick.map((item,pos)=><div className="catalog-option" key={item.source_row}><button type="button" className="receipt-quick-option" data-highlight={activeChoice===pos+releases.length} key={item.source_row} onClick={()=>selectBaseline(item,index)}>
         <span><strong>{catalogName(item)}</strong><small>{[item.item_code,item.specification,!sameVendor(item)&&item.supplier_name].filter(Boolean).join(' · ')}</small></span>
-        <span>{item.listed_price!=null?'$'+item.listed_price+'／':''}{item.purchase_unit}</span>
+        <span>{releases.length?'一般進貨 · ':''}{item.listed_price!=null?'$'+item.listed_price+'／':''}{item.purchase_unit}</span>
        </button>{item.can_manage&&<CatalogMenu row={item} open={selection=>{setManage(selection);setItemPicker(null);}}/>}</div>)}{receiptHandling(line)==='NORMAL'&&<>
        {quick.length?null:!sharedCatalog?<small role="status">讀取共用品項…</small>:sharedCatalog.error?<small>共用品項暫時無法讀取。</small>:sharedMatches.length===0?null:sharedMatches.map((item,position)=><Fragment key={item.id}>
         {(position===0||sharedMatches[position-1].supplierConfirmed!==item.supplierConfirmed)&&<small>{item.supplierConfirmed?'本供應商已核對':'兩店共用品項'}</small>}
@@ -783,7 +829,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
        onClick={()=>resolveIngredient(index,item,similar)}><strong>{ingredientLabel(item.name)}</strong>
        <small>{[similar?'可能是同一品項':'',item.canonical_code||item.ingredient_code,item.purchase?.unit||item.unit].filter(Boolean).join(' · ')}</small>
       </button>)}</>}
-      {canResolve&&(!manualEntry||!!purchaseCatalog)&&!isHistoricalUsageLabel(query)&&!exact&&query.trim()&&!line.create_ingredient&&(!line.ingredient_code||line.ingredient_status==='REVIEW')&&
+      {canResolve&&(!manualEntry||!!purchaseCatalog)&&!isHistoricalUsageLabel(query)&&!exact&&!releases.length&&query.trim()&&!line.create_ingredient&&(!line.ingredient_code||line.ingredient_status==='REVIEW')&&
        <button type="button" className="receipt-create-option" onClick={()=>resolveIngredient(index,null)}>＋ 新增「{query.trim()}」</button>}
       <button type="button" className="receipt-picker-dismiss" onClick={()=>{
        if(canResolve){
@@ -805,7 +851,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
       {key==='product_name'&&ingredientStatus&&<small className="receipt-discount-hint">{ingredientStatus}</small>}
       {key==='product_name'&&<ReceiptHandlingFields line={line} index={index} editing={extraColumns&&!readOnly} disabled={saving} handlingLocked={receivingLocked||!!(line.custody_posted||line.custody_reminder_id||line.custody_lot_id)} onChange={(key,val)=>setDraft(d=>d?changeReviewLine(d,index,key,val):d)}/>}</td></Fragment>)}
       <td hidden={!extraColumns}><select aria-label={`第 ${index+1} 筆 分類`} value={line.category} onChange={e=>setDraft(d=>d?changeReviewLine(d,index,'category',e.target.value):d)}>{[...new Set(['食材','酒水','耗材',line.category,'待分類'].filter(Boolean))].map(c=><option key={c}>{c}</option>)}</select></td><td hidden={!extraColumns}><input aria-label={`第 ${index+1} 筆 備註`} value={line.note} maxLength={2000} onChange={e=>setDraft(d=>d?changeReviewLine(d,index,'note',e.target.value):d)}/></td>
-      <td className="receipt-delete-column"><button type="button" className="receipt-delete-line" aria-label={`刪除第 ${index+1} 筆`} disabled={row.receipt_status==='COMPLETED'||!!line.custody_posted||!!line.custody_reminder_id||!!line.custody_event_id} title={row.receipt_status==='COMPLETED'?'已入庫明細不可直接刪除':line.custody_posted||line.custody_reminder_id||line.custody_event_id?'已關聯寄庫紀錄，請先處理關聯':undefined} onClick={()=>removeRow(index)}><span aria-hidden="true">⊖</span> 刪除</button></td>
+      </>}
+      <td className="receipt-delete-column"><button type="button" className="receipt-delete-line" aria-label={`刪除第 ${index+1} 筆`} disabled={row.receipt_status==='COMPLETED'||!!line.custody_posted||!!line.custody_reminder_id&&line.releaseStart==null||!!line.custody_event_id} title={row.receipt_status==='COMPLETED'?'已入庫明細不可直接刪除':line.custody_posted||line.custody_reminder_id&&line.releaseStart==null||line.custody_event_id?'已關聯寄庫紀錄，請先處理關聯':undefined} onClick={()=>removeRow(index)}><span aria-hidden="true">⊖</span> 刪除</button></td>
      </tr>
      {lineDiscountOpen&&receiptHandling(line)!=='CUSTODY_RELEASE'&&<tr className="receipt-line-discount-row"><td colSpan={extraColumns?9:7}>
       <div className="receipt-line-discount">
@@ -815,7 +862,8 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
      </td></tr>}
      </Fragment>;})}</tbody></table></div>
      {!draft.lines.length&&!readOnly&&!receivingLocked&&row.receipt_status!=='COMPLETED'&&<input className="receipt-first-input" aria-label="輸入第一項" placeholder="輸入品名關鍵字" onFocus={addRow}/>}
-     {row.receipt_status!=='COMPLETED'&&<button type="button" className="receipt-add-line"  onClick={addRow}>＋ 輸入下一項</button>}
+     {row.receipt_status!=='COMPLETED'&&<div className="receipt-add-actions"><button type="button" className="receipt-add-line"  onClick={addRow}>＋ 輸入下一項</button>
+      {!receivingLocked&&!readOnly&&<button type="button" className="shell-secondary" onClick={addFreight} disabled={draft.lines.some(l=>l.product_name==='運費'&&receiptHandling(l)==='FREIGHT')}>＋ 運費</button>}</div>}
      {removed.length>0&&<div className="receipt-undo" role="status">已移除 {removed.length} 項，儲存後生效。<button type="button" className="text-button" onClick={undoRemove}>復原上一項</button></div>}
      <div className="receipt-review-head" hidden={!extraColumns&&!Number(draft.adjustment)&&!draft.adjustmentNote}><label>其他金額調整<input aria-label="貨單調整金額" inputMode="decimal" value={draft.adjustment} onChange={e=>update('adjustment',e.target.value)}/></label><label className="wide">調整說明（可後補）<input aria-label="貨單調整說明" placeholder="折讓、運費或尾差，可之後補充" value={draft.adjustmentNote} maxLength={2000} onChange={e=>update('adjustmentNote',e.target.value)}/></label></div>
      <div className="receipt-review-head"><div><span>明細小計</span><strong>{accountMoney(enteredSubtotal(billableDraft??draft).subtotal)}</strong>{documentDiscount&&<small>整單折抵 {discountAmount===undefined?'待確認':accountMoney(discountAmount)}</small>}</div><label>稅額（選填）<input aria-label="貨單稅額" inputMode="decimal" placeholder="月底才有可留空，確認免稅填 0" value={draft.tax} onChange={e=>update('tax',e.target.value)}/></label><label>原單總額<input aria-label="貨單含稅金額" inputMode="decimal" placeholder={amounts?.suggested!==null&&amounts?.suggested!==undefined?`自動加總 ${amounts.suggested}`:'依原單填寫'} value={draft.total} onChange={e=>update('total',e.target.value)}/></label></div>

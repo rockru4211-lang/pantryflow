@@ -15,7 +15,7 @@ export const receiptTaxPolicies={ADD5:'外加稅 5%',EXEMPT:'免稅',MONTHLY:'�
 export type ReceiptTaxPolicy=keyof typeof receiptTaxPolicies;
 type ReceiptEntryMetadata={nature?:string;skipPrice?:boolean;taxPolicy?:ReceiptTaxPolicy;equipment?:ReceiptEquipmentDocument;discount?:DocumentDiscount};
 export type ReviewAccount=ReceiptAccount&{store_name?:string;receipt_entry_metadata?:ReceiptEntryMetadata;edited_at?:string|null;moved_to_store_id?:string;receipt_categories?:string[];review_completed?:boolean;finance_sent_at?:string|null;received_at?:string|null;entry_completed?:boolean;reviewed?:boolean;run_id:string|null;lines:ReviewLine[];edit_revision:number;adjustment:number;adjustment_note:string;source_changed:boolean;documents?:{id:string;name:string;path:string;mime_type:string;page_order:number}[]};
-export type ReviewDraft={entryMetadata?:ReceiptEntryMetadata;receiptCategories?:string[];supplier:string;date:string;number:string;tax:string;total:string;note:string;adjustment:string;adjustmentNote:string;lines:(Omit<ReviewLine,'quantity'|'unit_price'|'subtotal'|'custody_remaining'>&{custody_remaining?:string;quantity:string;unit_price:string;subtotal:string;discountKind?:'PERCENT'|'AMOUNT';discountValue?:string;categorySource?:ReceiptCategorySource})[]};
+export type ReviewDraft={entryMetadata?:ReceiptEntryMetadata;receiptCategories?:string[];supplier:string;date:string;number:string;tax:string;total:string;note:string;adjustment:string;adjustmentNote:string;lines:(Omit<ReviewLine,'quantity'|'unit_price'|'subtotal'|'custody_remaining'>&{releaseStart?:number;releaseSupplier?:string;releaseDate?:string;custody_remaining?:string;quantity:string;unit_price:string;subtotal:string;discountKind?:'PERCENT'|'AMOUNT';discountValue?:string;categorySource?:ReceiptCategorySource})[]};
 export function reviewDraft(row:ReviewAccount):ReviewDraft{return {entryMetadata:row.receipt_entry_metadata||{},receiptCategories:receiptCategories(row.receipt_categories),supplier:row.supplier_name,date:accountDate(row.receipt_date),number:row.document_number||'',tax:String(row.tax??''),total:String(row.total??''),note:row.note,adjustment:String(roundReceipt((row.adjustment??0)+(row.receipt_entry_metadata?.discount?.amount??0))),adjustmentNote:row.adjustment_note||'',lines:row.lines.map(l=>({...l,custody_remaining:l.custody_remaining==null?undefined:String(l.custody_remaining),quantity:String(l.quantity??''),unit_price:String(validSavedDiscount(l)?l.discount?.base_price??'':l.unit_price??''),subtotal:String(l.subtotal??''),...(validSavedDiscount(l)?{discountKind:l.discount!.kind,discountValue:String(l.discount!.value)}:{})}))};}
 const roundReceipt=(value:number)=>Math.round(value*10000)/10000;
 function eligibleDiscountLines(draft:ReviewDraft){
@@ -95,7 +95,11 @@ export function applyReceiptTax(draft:ReviewDraft,previous:ReviewDraft,keepTotal
  return {...draft,tax,total};
 }
 export function changeReviewLine(draft:ReviewDraft,index:number,key:string,value:string):ReviewDraft{
- const result={...draft,lines:draft.lines.map((line,i)=>{if(i!==index)return line;const next={...(['product_name','unit','specification'].includes(key)?clearReceiptIngredient(line):line),[key]:value};if(key==='category')next.categorySource='manual';if(key==='product_name'&&value!==line.product_name&&line.categorySource==='item'){next.category='待分類';delete next.categorySource;}if(key==='handling'&&value!==receiptHandling(line)){next.custody_reminder_id='';next.custody_lot_id='';next.custody_event_id='';next.custody_remaining=value==='CUSTODY_RELEASE'?'':undefined;}if(key==='custody_reminder_id'&&value&&receiptHandling(line)==='CUSTODY_RELEASE'){next.custody_lot_id='';next.custody_event_id='';}if(key==='custody_lot_id'&&value)next.custody_reminder_id='';if(key==='handling'&&value==='CUSTODY_RELEASE'){next.discountValue='';next.discount=null;}if(key==='quantity'||key==='unit_price'||key==='discountValue'||key==='discountKind'){try{const q=parseAccountInput(next.quantity),price=parseAccountInput(next.unit_price);next.subtotal=next.discountValue?.trim()?String(discountAmounts(price,q,next.discountKind||'PERCENT',parseAccountInput(next.discountValue)).subtotal??''):q===null||price===null?'':String(Math.round(q*price*10000)/10000);}catch{next.subtotal='';}}return next;})};
+ const result={...draft,lines:draft.lines.map((line,i)=>{if(i!==index)return line;const next={...(['product_name','unit','specification'].includes(key)?clearReceiptIngredient(line):line),[key]:value};if(key==='category')next.categorySource='manual';if(key==='product_name'&&value!==line.product_name&&line.categorySource==='item'){next.category='待分類';delete next.categorySource;}if(key==='handling'&&value!==receiptHandling(line)){next.custody_reminder_id='';next.custody_lot_id='';next.custody_event_id='';next.custody_remaining=value==='CUSTODY_RELEASE'?'':undefined;}if(key==='custody_reminder_id'&&value&&receiptHandling(line)==='CUSTODY_RELEASE'){next.custody_lot_id='';next.custody_event_id='';}if(key==='custody_lot_id'&&value)next.custody_reminder_id='';if(key==='handling'&&value==='CUSTODY_RELEASE'){next.discountValue='';next.discount=null;}if(key==='handling'&&value!=='CUSTODY_RELEASE'){delete next.releaseStart;delete next.releaseDate;delete next.releaseSupplier;}
+ if(key==='quantity'&&next.releaseStart!=null){
+  try{const count=parseAccountInput(value);next.custody_remaining=count==null||count>next.releaseStart?'':String(Math.round((next.releaseStart-count)*10000)/10000);}catch{next.custody_remaining='';}
+ }
+ if(key==='quantity'||key==='unit_price'||key==='discountValue'||key==='discountKind'){try{const q=parseAccountInput(next.quantity),price=parseAccountInput(next.unit_price);next.subtotal=next.discountValue?.trim()?String(discountAmounts(price,q,next.discountKind||'PERCENT',parseAccountInput(next.discountValue)).subtotal??''):q===null||price===null?'':String(Math.round(q*price*10000)/10000);}catch{next.subtotal='';}}return next;})};
  // Do not silently alter a vendor's printed total: the user sees the difference.
  return result;
 }
@@ -129,6 +133,11 @@ export function receiptCustodyLabel(line:{handling?:string;custody_remaining?:nu
 }
 function receiptCustodyPayload(line:ReviewDraft['lines'][number]){
  if(receiptHandling(line)!=='CUSTODY_RELEASE')return {};
+ if(line.releaseStart!=null){
+  const count=parseAccountInput(line.quantity);
+  if(count!=null&&count>line.releaseStart)throw Error('本次領回超過寄庫餘量，請核對數量。');
+  if(line.custody_reminder_id&&!count)throw Error('請填寫寄庫領回數量。');
+ }
  const input=line.custody_remaining?.trim()||'';
  if(!input&&(line.custody_reminder_id||line.custody_lot_id)&&line.custody_remaining===undefined)return {};
  const remaining=/^\d+(?:\.\d{1,4})?$/.test(input)?Number(input):null;

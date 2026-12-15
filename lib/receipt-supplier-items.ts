@@ -186,3 +186,35 @@ export function supplierReceiptCategories(original:ReviewAccount,suppliers:Recei
 export function receiptSavedUnits(rows:ReviewAccount[]){
  return [...new Set(rows.filter(r=>r.record_state==='LIVE'&&(r.edit_revision>0||r.status==='CHECKED')).flatMap(r=>r.lines.map(l=>l.unit.trim())).filter(Boolean))];
 }
+
+import type {CustodyReminder} from './custody-reminders';
+export type ReleaseOption={name:string;unit:string;specification:string;remaining:number;date?:string;id?:string};
+export function receiptReleaseOptions(rows:ReviewAccount[],live:CustodyReminder[],vendors:string[],query:string,batch:string,date:string){
+ const key=(v:string)=>v.normalize('NFKC').replace(/\s/g,'').toLowerCase();
+ const names=new Set(vendors.filter(Boolean).map(key)),q=key(query);
+ if(!q||!names.size)return [];
+ const result:ReleaseOption[]=[];
+ for(const r of live){
+  if(r.kind!=='supplier'||!names.has(key(r.supplier))||!(r.remaining>0))continue;
+  if([r.name,r.count_name,r.code,...r.names||[]].some(n=>n&&key(n).includes(q)))
+   result.push({name:r.name,unit:r.unit,specification:'',remaining:Number(r.remaining),id:r.id});
+ }
+ const seen=new Set<string>();
+ for(const row of rows.filter(r=>r.record_state==='LIVE'&&r.batch_id!==batch&&names.has(key(r.supplier_name))&&r.receipt_date&&(!date||r.receipt_date<=date)&&(r.edit_revision>0||r.status==='CHECKED')&&!r.source_changed)
+  .sort((a,b)=>b.receipt_date!.localeCompare(a.receipt_date!)||(b.edited_at||'').localeCompare(a.edited_at||''))){
+  for(const l of [...row.lines].reverse()){
+   if(l.handling!=='CUSTODY_RELEASE'||!l.unit||!key(l.product_name).includes(q))continue;
+   const k=JSON.stringify([l.product_name,l.unit,l.specification||''].map(key));
+   if(seen.has(k))continue;
+   seen.add(k);
+   if(l.custody_reminder_id||l.custody_lot_id||!l.custody_remaining||l.custody_remaining<=0)continue;
+   result.push({name:l.product_name,unit:l.unit,specification:l.specification||'',remaining:Number(l.custody_remaining),date:row.receipt_date!});
+  }
+ }
+ return result.sort((a,b)=>Number(!!a.id)-Number(!!b.id)).slice(0,8);
+}
+export function releaseDraftLine(line:ReviewDraft['lines'][number],option:ReleaseOption){
+ return {...clearReceiptIngredient(line),product_name:option.name,unit:option.unit,specification:option.specification,
+  quantity:'',unit_price:'',subtotal:'',discount:null,discountValue:'',handling:'CUSTODY_RELEASE' as const,
+  custody_reminder_id:option.id||'',custody_remaining:'',releaseStart:option.remaining,releaseDate:option.date,product_id:null,product_code:null};
+}

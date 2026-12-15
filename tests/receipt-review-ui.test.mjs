@@ -696,3 +696,38 @@ test('explicit supplier creation supports partial matches, cancellation and dupl
  assert.equal(field('貨單供應商').props.value,'北方');
  assert.equal(x.states[1].lines[0].product_name,'麵粉');
 });
+test('fee shortcut bills one fee and keeps it out of catalog purchases',async()=>{
+ const x=harness({manualEntry:true});
+ const invoice={...row,total:null,tax:0,lines:[{...row.lines[0],quantity:175,unit_price:28,subtotal:4900}]};
+ x.states[0]=invoice;x.states[1]=h.reviewDraft(invoice);
+ x.button('＋ 運費').props.onClick();
+ x.find(n=>n.type==='input'&&n.props.placeholder==='輸入金額').props.onChange({target:{value:'150'}});
+ assert.equal(h.reviewNet(x.states[1]),5050);
+ x.button('儲存').props.onClick();await settle();
+ const fee=x.calls[0].d.lines[1];
+ assert.equal(fee.handling,'FREIGHT');assert.equal(fee.subtotal,150);
+ assert.equal(x.calls[0].d.total,5050);assert.ok(!fee.create_ingredient);
+});
+test('release picker uses printed balance, recalculates and allows a correction without billing',async()=>{
+ const x=harness({manualEntry:true});
+ x.setRows([{...row,batch_id:'past',receipt_date:'2026-08-01',lines:[{...row.lines[0],handling:'CUSTODY_RELEASE',custody_remaining:42}]}]);
+ x.find(n=>n.props?.['aria-label']==='第 1 筆 品名').props.onFocus({currentTarget:{select(){}}});await settle();
+ x.find(n=>n.props?.className==='receipt-quick-option release-choice').props.onClick();
+ const change=(name,value)=>x.find(n=>n.props?.['aria-label']==='第 1 筆 '+name).props.onChange({target:{value}});
+ change('本次領回','1');assert.equal(x.states[1].lines[0].custody_remaining,'41');
+ change('本次領回','43');assert.throws(()=>h.reviewPayload(row,x.states[1],false),/超過/);
+ change('本次領回','2');change('單上寄庫餘量','39');
+ x.button('儲存').props.onClick();await settle();
+ const line=x.calls[0].d.lines[0];
+ assert.equal(line.handling,'CUSTODY_RELEASE');assert.equal(line.subtotal,0);assert.equal(line.unit_price,null);assert.equal(line.custody_remaining,39);
+});
+test('live release selection uses only a matching vendor and can return to regular purchasing',()=>{
+ const x=harness({manualEntry:true});
+ const balance={id:'live',name:'麵粉',unit:'包',supplier:'甲',kind:'supplier',remaining:5};
+ x.setCustody([{...balance,supplier:'乙',id:'wrong'},balance]);
+ x.find(n=>n.props?.['aria-label']==='第 1 筆 品名').props.onChange({target:{value:'麵'}});
+ x.find(n=>n.props?.className==='receipt-quick-option release-choice').props.onClick();
+ assert.equal(x.states[1].lines[0].custody_reminder_id,'live');
+ x.find(n=>n.props?.['aria-label']==='第 1 筆 處理方式').props.onChange();
+ assert.equal(x.states[1].lines[0].custody_reminder_id,'');assert.equal(x.states[1].lines[0].handling,'NORMAL');
+});

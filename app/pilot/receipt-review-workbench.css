@@ -253,3 +253,16 @@
 .receipt-supplier-field>input,.receipt-supplier-picker>input{width:100%;min-width:0}
 .receipt-supplier-picker>small{display:block;padding:6px 10px;overflow-wrap:anywhere}
 .receipt-supplier-picker .receipt-create-supplier button:not(:disabled){background:var(--beape-selected);font-weight:600}
+.receipt-add-actions,.receipt-fee{display:flex;gap:10px;align-items:center}
+.receipt-add-actions .shell-secondary{flex:none;white-space:nowrap}
+.receipt-fee{flex-wrap:wrap}
+.receipt-fee label{margin-left:auto}
+.receipt-fee input{max-width:140px;margin-left:8px}
+.release-entry{display:grid;grid-template-columns:minmax(170px,1fr) auto 96px 136px;gap:14px;align-items:center;padding:6px 4px}
+.release-entry strong,.release-entry div:nth-child(2) small{display:block}
+.release-entry select{max-width:116px;margin-top:4px}
+.release-entry small,.receipt-fee small{color:#77675d}
+.release-entry label{font-size:13px}
+.release-entry label:last-child input,.release-choice b{color:#326039;font-weight:650}
+.release-choice b{white-space:nowrap}
+@media(max-width:760px){.release-entry{grid-template-columns:1fr 1fr;gap:8px}}
