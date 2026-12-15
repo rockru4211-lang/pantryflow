@@ -174,65 +174,8 @@ export default function PurchaseBaselineTable({rows,storeId,onCatalog,archived=f
       {substitute&&<small className="purchase-baseline-detail">替代品 {itemName(substitute)} · {substitute.supplier_name}{substitute.archived?'（已移至歷史）':''}</small>}
      </td>
      <td className="purchase-baseline-price">{row.listed_price===null?'待補':money.format(row.listed_price)}<small>／{measureUnit(row.purchase_unit)||'待補'}</small></td>
-     {!archived&&<td>{unitEdit&&!row.glass_ml&&row.can_manage&&row.purchase_unit?<div style={{display:'flex',alignItems:'center',gap:4}}>1{measureUnit(row.purchase_unit)}＝<input disabled={busy} aria-label={itemName(row)+'換算量'} style={{width:82}} type="number" step="any" value={d.amount} onChange={e=>patch({amount:e.target.value})}/><input disabled={busy} aria-label={itemName(row)+'最小單位'} style={{width:58}} maxLength={12} placeholder="g" value={d.unit} onChange={e=>patch({unit:e.target.value})}/></div>:row.cost_amount?'1 '+row.purchase_unit+'＝'+row.cost_amount+' '+row.cost_unit:<strong className="unit-needed">{row.purchase_unit?'待換算':'先補進貨單位'}</strong>}{row.glass_ml&&<small className="purchase-baseline-detail">單杯 {row.glass_ml} ml · 贈飲 {row.gift_ml} ml</small>}</td>}
-     <td>{cost===null?'—':'
-     {manageable&&<td>{row.can_manage&&<RecipeRowMenu label={`${itemName(row)} 的操作`}>
-      {archived?<button type="button" onClick={()=>open(row,'restore')}>恢復使用</button>:<>
-       <button type="button" onClick={()=>open(row,'edit')}>編輯品項</button>
-       {storeId&&onCatalog&&<button type="button" disabled={unitEdit} onClick={()=>setSelection({row,action:'merge'})}>合併品項</button>}
-       <button type="button" onClick={()=>open(row,'substitute')}>設定替代品</button>
-       <button type="button" className="text-red-700" onClick={()=>open(row,'archive')}>移至歷史</button>
-       {storeId&&onCatalog&&<button type="button" className="text-red-700" disabled={unitEdit} onClick={()=>setSelection({row,action:'delete'})}>刪除品項</button>}
-      </>}
-     </RecipeRowMenu>}</td>}
-    </tr>;})}
-   </Fragment>)}{!groups.size&&<tr><td colSpan={columnCount}>沒有符合的品項。</td></tr>}</tbody>
-  </table></div>
-  {notice&&<p role="status">{notice}</p>}
-  {newItem&&<RecipeModal title="新增品項" className="ingredient-compact-modal" busy={busy} onClose={()=>setNewItem(null)}>
-   <form className="purchase-baseline-editor" onSubmit={event=>{event.preventDefault();void submitNewItem();}}>
-    <label>貨單品名<input required maxLength={200} data-initial-focus disabled={busy} value={newItem.item_name} onChange={event=>updateNewItem({...newItem,item_name:event.target.value})}/></label>
-    <label>分類<select disabled={busy} value={newItem.category} onChange={event=>updateNewItem({...newItem,category:event.target.value as NewPurchaseCatalogItem['category']})}>{categories.map(value=><option key={value}>{value}</option>)}</select></label>
-    <label>供應商（選填）<input maxLength={200} list="new-price-suppliers" disabled={busy} value={newItem.supplier_name} onChange={event=>updateNewItem({...newItem,supplier_name:event.target.value})}/></label>
-    <datalist id="new-price-suppliers">{suppliers.map(name=><option key={name} value={name}/>)}</datalist>
-    <label>規格（選填）<input maxLength={500} disabled={busy} value={newItem.specification} onChange={event=>updateNewItem({...newItem,specification:event.target.value})}/></label>
-    <label>進貨單位（選填）<input maxLength={80} disabled={busy} value={newItem.purchase_unit} onChange={event=>updateNewItem({...newItem,purchase_unit:event.target.value})}/></label>
-    {similarItems.length>0&&<div role="status"><strong>已有同名品項，請核對規格</strong><ul>{similarItems.map(row=><li key={row.source_row}>{[row.item_code,row.item_name,row.specification,measureUnit(row.purchase_unit),row.archived?'歷史紀錄':'使用中'].filter(Boolean).join(' · ')}</li>)}</ul></div>}
-    <small>品號由系統產生，兩店共用。未有進貨價時顯示待補。</small>
-    {createError&&<p role="alert">{createError}</p>}
-    <footer className="ingredient-compact-footer"><button type="button" disabled={busy} onClick={()=>setNewItem(null)}>取消</button><button type="submit" className="price-add" disabled={busy||!newItem.item_name.trim()}>{busy?'儲存中…':'新增品項'}</button></footer>
-   </form>
-  </RecipeModal>}
-  {editor&&<RecipeModal title={{edit:'編輯品項',substitute:'設定替代品',archive:'移至歷史',restore:'恢復使用'}[editor.action]} className="ingredient-compact-modal" busy={busy} onClose={()=>setEditor(null)}>
-   <form className="purchase-baseline-editor" onSubmit={event=>{event.preventDefault();void submit();}}>
-    <strong>{itemName(editor.row)} · {editor.row.supplier_name}</strong>
-    {editor.action==='edit'&&<>
-     {draft.category==='酒水'?<>
-      <label>貨單品名<input readOnly value={editor.row.item_name}/></label>
-      <label>本店別名<input maxLength={120} placeholder="選填，可用別名搜尋" value={draft.store_alias} onChange={e=>setDraft({...draft,store_alias:e.target.value})}/></label>
-      <label>出杯方式<select value={draft.purchase_unit==='瓶'?draft.wine:'no'} disabled={draft.purchase_unit!=='瓶'} onChange={e=>setDraft({...draft,wine:e.target.value})}><option value="no">一般酒水</option><option value="yes">紅白酒 · 每瓶 720 ml／單杯 120 ml／贈飲 100 ml</option></select></label>
-      {draft.purchase_unit!=='瓶'&&<small>以瓶進貨時可設定紅白酒出杯方式。</small>}
-     </>:<label>顯示品名<input required maxLength={300} data-initial-focus value={draft.display_name} onChange={event=>setDraft({...draft,display_name:event.target.value})}/></label>}
-     <label>分類<select value={draft.category} onChange={event=>setDraft({...draft,category:event.target.value})}>{categories.map(category=><option key={category}>{category}</option>)}</select></label>
-     <label>規格<input maxLength={500} value={draft.specification} onChange={event=>setDraft({...draft,specification:event.target.value})}/></label>
-     <label>進貨單位<input maxLength={80} value={draft.purchase_unit} onChange={event=>setDraft({...draft,purchase_unit:event.target.value})}/></label>
-    </>}
-    {editor.action==='substitute'&&<>
-     <label>搜尋替代品<input type="search" data-initial-focus value={replacementQuery} onChange={event=>setReplacementQuery(event.target.value)}/></label>
-     <label>替代品<select value={replacement} onChange={event=>setReplacement(event.target.value)}>
-      <option value="">無替代品</option>{replacementOptions.map(row=><option key={row.source_row} value={row.source_row}>{[itemName(row),row.supplier_name,row.specification,measureUnit(row.purchase_unit),row.item_code].filter(Boolean).join(' · ')}</option>)}
-     </select></label>
-    </>}
-    {editor.action==='archive'&&<p>此品項會從兩店共用的「使用中」移至「歷史紀錄」，可隨時恢復。</p>}
-    {error&&<p role="alert">{error}</p>}
-    <footer className="ingredient-compact-footer"><button type="button" disabled={busy} onClick={()=>setEditor(null)}>取消</button>
-     <button type="submit" disabled={busy}>{busy?'儲存中…':editor.action==='archive'?'確認移至歷史':editor.action==='restore'?'確認恢復':'儲存'}</button></footer>
-   </form>
-  </RecipeModal>}
-  {selection&&storeId&&onCatalog&&<CatalogDialog selection={selection} rows={rows} storeId={storeId} close={()=>setSelection(undefined)} updated={onCatalog}/>}
- </section>;
-}
-+cost.toLocaleString('zh-TW',{maximumFractionDigits:archived?4:8})+'/'+d.unit}
+   {!archived&&<td>{unitEdit&&!row.glass_ml&&row.can_manage&&row.purchase_unit?<div style={{display:'flex',alignItems:'center',gap:4}}>1{measureUnit(row.purchase_unit)}＝<input disabled={busy} aria-label={itemName(row)+'換算量'} style={{width:82}} type="number" step="any" value={d.amount} onChange={e=>patch({amount:e.target.value})}/><input disabled={busy} aria-label={itemName(row)+'最小單位'} style={{width:58}} maxLength={12} placeholder="g" value={d.unit} onChange={e=>patch({unit:e.target.value})}/></div>:row.cost_amount?'1 '+row.purchase_unit+'＝'+row.cost_amount+' '+row.cost_unit:<strong className="unit-needed">{row.purchase_unit?'待換算':'先補進貨單位'}</strong>}{row.glass_ml&&<small className="purchase-baseline-detail">單杯 {row.glass_ml} ml · 贈飲 {row.gift_ml} ml</small>}</td>}
+     <td>{cost===null?'—':'$'+cost.toLocaleString('zh-TW',{maximumFractionDigits:archived?4:8})+'/'+d.unit}
       {archived&&row.cost_amount&&<small className="purchase-baseline-detail">1 {measureUnit(row.purchase_unit)}＝{row.cost_amount} {row.cost_unit}</small>}
       {!archived&&row.glass_ml&&row.gift_ml&&cost!==null&&<small className="purchase-baseline-detail">單杯 {money.format(cost*row.glass_ml)}<br/>贈飲 {money.format(cost*row.gift_ml)}</small>}</td>
      {!archived&&<td>{row.listed_purchase_date||'—'}</td>}
