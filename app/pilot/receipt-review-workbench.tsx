@@ -9,7 +9,7 @@ import {receiptRead,receiptReadError} from '@/lib/receipt-read';
 import {readIngredientMatching,readSharedReceiptProducts,readScopedReceiptAccounts,saveReceiptReview,createReceiptSupplier,correctReceiptStore,createReceiptSamePhoto} from '@/lib/receipt-accounting-api';
 import {accountMoney} from '@/lib/receipt-accounting';
 import ReceiptHandlingFields from './receipt-handling-fields';
-import {applyReviewCategoryDefaults,receiptDocumentTypes,receiptDocumentDiscount,receiptEntryDraft,setReceiptDocumentDiscount,type ReceiptDocumentType,type ReceiptEquipmentDocument,canExcludeReceiptCatalogLine,receiptCompletionError,receiptFinanceSent,receiptLineDifference,receiptHandling,receiptMissingPrices,isFreightName,changeReviewLine,changeReviewTax,reviewDraft,reviewError,reviewPayload,receiptEntryAmounts,enteredSubtotal,taxExclusivePrice,type ReviewAccount,type ReviewDraft} from '@/lib/receipt-review';
+import {receiptTaxPolicies,applyReceiptTax,type ReceiptTaxPolicy,applyReviewCategoryDefaults,receiptDocumentTypes,receiptDocumentDiscount,receiptEntryDraft,setReceiptDocumentDiscount,type ReceiptDocumentType,type ReceiptEquipmentDocument,canExcludeReceiptCatalogLine,receiptCompletionError,receiptFinanceSent,receiptLineDifference,receiptHandling,receiptMissingPrices,isFreightName,changeReviewLine,changeReviewTax,reviewDraft,reviewError,reviewPayload,receiptEntryAmounts,enteredSubtotal,taxExclusivePrice,type ReviewAccount,type ReviewDraft} from '@/lib/receipt-review';
 import ReceiptStoreField from './receipt-store-field';
 import ReceiptEntryMore from './receipt-entry-more';
 import ReceiptPackageInput from './receipt-package-input';
@@ -25,7 +25,7 @@ import {SUPPLIER_CATEGORIES,supplierCategory,type SupplierCategory} from '@/lib/
 import './receipt-review-workbench.css';
 type Props={storeId:string;batchId:string;initialRowKey?:string;nextId:string|null;previousId?:string|null;positionLabel?:string;onNavigate?:(id:string,created?:ReviewAccount)=>void;manualEntry?:boolean;onClose:()=>void;onSaved:(row:ReviewAccount,next:boolean)=>void};
 export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,nextId,previousId,positionLabel,onNavigate,manualEntry=false,onClose,onSaved}:Props){
- const [row,setRow]=useState<ReviewAccount|null>(null),[draft,setDraft]=useState<ReviewDraft|null>(null),[original,setOriginal]=useState('');
+ const [row,setRow]=useState<ReviewAccount|null>(null),[draft,writeDraft]=useState<ReviewDraft|null>(null),[original,setOriginal]=useState('');
  const [urls,setUrls]=useState<Record<string,string>>({}),[error,setError]=useState(''),[saving,setSaving]=useState(false),[reload,setReload]=useState(0);
  const dialog=useRef<HTMLDialogElement>(null),lock=useRef(false),retry=useRef<{key:string;id:string}|null>(null),alive=useRef(true);
  const [sourceVisible,setSourceVisible]=useState(true);
@@ -77,6 +77,18 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  const supplierRetry=useRef<{key:string;id:string}|null>(null);
  const suppliersRef=useRef<{store:string;rows:ReceiptSupplierChoice[]}>({store:storeId,rows:[]});
  const matchingRef=useRef<{store:string;catalog?:IngredientMatching}>({store:storeId});
+ const setDraft=useCallback((edit:ReviewDraft|null|((value:ReviewDraft|null)=>ReviewDraft|null))=>{
+  const source=draftRef.current.row;
+  const keepTotal=source?.source_total!=null||source?.amount_override?.total!=null;
+  writeDraft(previous=>{
+   const next=typeof edit==='function'?edit(previous):edit;
+   if(!previous||!next||previous===next)return next;
+   if(next.lines===previous.lines&&next.adjustment===previous.adjustment&&
+      next.entryMetadata?.discount===previous.entryMetadata?.discount&&
+      next.entryMetadata?.taxPolicy===previous.entryMetadata?.taxPolicy&&next.supplier===previous.supplier)return next;
+   return applyReceiptTax(next,previous,keepTotal);
+  });
+ },[]);
  const categoryContext=useCallback((value:ReviewDraft,current:ReviewAccount|null=draftRef.current.row)=>({supplierCategory:supplierReceiptCategory(suppliersRef.current.store===storeId?suppliersRef.current.rows:[],value.supplier),catalog:matchingRef.current.store===storeId?matchingRef.current.catalog:undefined,original:current??undefined}),[storeId]);
  const withCategoryDefaults=useCallback((value:ReviewDraft,current:ReviewAccount|null=draftRef.current.row,supplierCreated=false)=>{
   if((!supplierCreated&&lock.current)||current&&(current.can_edit===false||current.record_state!=='LIVE'))return value;
@@ -91,14 +103,24 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  useEffect(()=>{const controller=new AbortController();historyCache.current=null;
   void receiptRead(signal=>supabase.rpc('app_workspace',{p_store_id:storeId,p_section:'suppliers',p_filter:{}}).abortSignal(signal),controller.signal).then(result=>{
    if(controller.signal.aborted)return;if(result.error)throw result.error;
-   const data=result.data as unknown as {suppliers?:ReceiptSupplierChoice[];editable?:boolean};if(!Array.isArray(data?.suppliers))throw Error('INVALID_RESPONSE');suppliersRef.current={store:storeId,rows:data.suppliers};setSuppliers(suppliersRef.current);setSupplierEditable(data.editable===true);setSupplierError('');setDraft(d=>d&&draftRef.current.row?withCategoryDefaults(d,draftRef.current.row):d);
+   const data=result.data as unknown as {suppliers?:ReceiptSupplierChoice[];editable?:boolean};if(!Array.isArray(data?.suppliers))throw Error('INVALID_RESPONSE');suppliersRef.current={store:storeId,rows:data.suppliers};setSuppliers(suppliersRef.current);setSupplierEditable(data.editable===true);setSupplierError('');
+   const current=draftRef.current.row;
+   setDraft(d=>{
+    if(!d||!current)return d;
+    const classified=withCategoryDefaults(d,current);
+    // A typed supplier can arrive before the directory. Never replace an existing tax or saved choice.
+    if(d.supplier===current.supplier_name||d.tax.trim()||d.entryMetadata?.taxPolicy||d.entryMetadata?.equipment)return classified;
+    const match=exactReceiptSupplier(data.suppliers||[],d.supplier);
+    return match?.receipt_tax_policy&&match.is_active!==false&&!match.is_removed
+     ?{...classified,entryMetadata:{...d.entryMetadata,taxPolicy:match.receipt_tax_policy}}:classified;
+   });
   }).catch(()=>{if(!controller.signal.aborted){setSupplierEditable(false);setSupplierError('供應商清單暫時無法讀取，可先直接填寫。');}});
   return()=>controller.abort();
- },[storeId,withCategoryDefaults]);
+ },[storeId,withCategoryDefaults,setDraft]);
  useEffect(()=>{const controller=new AbortController();
   void readIngredientMatching(storeId,controller.signal).then(catalog=>{if(controller.signal.aborted||!Array.isArray(catalog?.ingredients)||!Array.isArray(catalog?.bindings))return;matchingRef.current={store:storeId,catalog};setPickerCatalog({store:storeId,catalog});setDraft(d=>d&&draftRef.current.row?withCategoryDefaults(d,draftRef.current.row):d);}).catch(()=>{});
   return()=>controller.abort();
- },[storeId,withCategoryDefaults]);
+ },[storeId,withCategoryDefaults,setDraft]);
  async function createSupplier(){
   if(!draft||lock.current||!supplierEditable)return;const name=draft.supplier.trim();if(!name)return;
   const existing=exactReceiptSupplier(suppliers.rows,name);
@@ -108,7 +130,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   try{const saved=await createReceiptSupplier(storeId,name,supplierRetry.current.id,newSupplierCategory);if(!alive.current)return;supplierRetry.current=null;
    const next={store:storeId,rows:[...suppliersRef.current.rows.filter(s=>s.id!==saved.id),saved]};
    suppliersRef.current=next;setSuppliers(next);setNewSupplierCategory('');
-   setDraft(current=>current?withCategoryDefaults({...current,supplier:saved.name},row,true):current);setSupplierOpen(false);setSupplierNotice('已建立供應商，聯絡資料可之後補。');}
+   setDraft(current=>current?withCategoryDefaults(selectSupplierTax(current,saved.name),row,true):current);setSupplierOpen(false);setSupplierNotice('已建立供應商，聯絡資料可之後補。');}
   catch(e){if(alive.current){const m=e&&typeof e==='object'&&'message'in e?String(e.message):String(e);setSupplierError(/EXISTS|duplicate|23505/.test(m)?'已有同名或別名供應商，請重新讀取清單後選用。':'供應商尚未建立，名稱仍保留，可重試。');}}
   finally{lock.current=false;if(alive.current)setSaving(false);}
  }
@@ -138,9 +160,9 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   }catch(e){if(alive.current)setError(receiptReadError(e));}finally{refreshLock.current=false;}
  }
 
- function applyRecognition(fresh:ReviewAccount){void readRecognitionFields(new AbortController().signal).catch(()=>{});draftRef.current={dirty:false,row:fresh};setRow(fresh);const d=withCategoryDefaults(reviewDraft(fresh),fresh);setDraft(d);setOriginal(JSON.stringify(d));setCandidate(null);setRemoved([]);setExcludeKeys(null);setError('');retry.current=null;}
+ function applyRecognition(fresh:ReviewAccount){void readRecognitionFields(new AbortController().signal).catch(()=>{});draftRef.current={dirty:false,row:fresh};setRow(fresh);const d=withCategoryDefaults(reviewDraft(fresh),fresh);writeDraft(d);setOriginal(JSON.stringify(d));setCandidate(null);setRemoved([]);setExcludeKeys(null);setError('');retry.current=null;}
  useEffect(()=>{dialog.current?.showModal();const controller=new AbortController();alive.current=true;
-  async function load(){try{const rows=await readScopedReceiptAccounts(storeId,controller.signal,'','','ALL',batchId);const current=rows.find(a=>a.batch_id===batchId);if(!current)throw Error('RECEIPT_ACCESS_DENIED');if(controller.signal.aborted)return;setDiscountOpen(false);setDiscountValue('');setTargetStore(storeId);draftRef.current={dirty:false,row:current};setRow(current);const d=withCategoryDefaults(reviewDraft(current),current);setDraft(d);setOriginal(JSON.stringify(d));setRemoved([]);setExcludeKeys(null);setError('');retry.current=null;
+  async function load(){try{const rows=await readScopedReceiptAccounts(storeId,controller.signal,'','','ALL',batchId);const current=rows.find(a=>a.batch_id===batchId);if(!current)throw Error('RECEIPT_ACCESS_DENIED');if(controller.signal.aborted)return;setDiscountOpen(false);setDiscountValue('');setTargetStore(storeId);draftRef.current={dirty:false,row:current};setRow(current);const d=withCategoryDefaults(reviewDraft(current),current);writeDraft(d);setOriginal(JSON.stringify(d));setRemoved([]);setExcludeKeys(null);setError('');retry.current=null;
    void readRecognitionFields(controller.signal).catch(()=>{});
   }catch(e){if(!controller.signal.aborted)setError(receiptReadError(e));}}
   void load();return()=>{alive.current=false;controller.abort();};
@@ -212,7 +234,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   }catch(e){setError(e instanceof Error?e.message:'請檢查輸入');return;}
   if(continuePhoto){await samePhoto(data);return;}
   const key=JSON.stringify({storeId,batchId,targetStore,data});if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()};lock.current=true;setAction(targetStore!==storeId?'move':'save');setSaving(true);setError('');refreshEpoch.current++;setCandidate(null);
-  try{const saved=await (targetStore!==storeId?correctReceiptStore(storeId,batchId,targetStore,data,retry.current.id):saveReceiptReview(storeId,batchId,data,retry.current.id,!!(row.review_completed||row.entry_completed||row.received_at)));if(!alive.current)return;retry.current=null;draftRef.current={dirty:false,row:saved};setRow(saved);const fresh=reviewDraft(saved);setDraft(fresh);setOriginal(JSON.stringify(fresh));setRemoved([]);setRetakeNeedsSave(false);window.dispatchEvent(new Event('custody-reminder-change'));onSaved(saved,false);if(targetStore!==storeId){window.dispatchEvent(new Event('receipt-store-change'));const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);else onClose();return;}const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);}
+  try{const saved=await (targetStore!==storeId?correctReceiptStore(storeId,batchId,targetStore,data,retry.current.id):saveReceiptReview(storeId,batchId,data,retry.current.id,!!(row.review_completed||row.entry_completed||row.received_at)));if(!alive.current)return;retry.current=null;draftRef.current={dirty:false,row:saved};setRow(saved);const fresh=reviewDraft(saved);writeDraft(fresh);setOriginal(JSON.stringify(fresh));setRemoved([]);setRetakeNeedsSave(false);window.dispatchEvent(new Event('custody-reminder-change'));onSaved(saved,false);if(targetStore!==storeId){window.dispatchEvent(new Event('receipt-store-change'));const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);else onClose();return;}const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);}
   catch(e){
    if(alive.current){
     const message=e&&typeof e==='object'&&'message' in e?String(e.message):String(e);
@@ -314,10 +336,38 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   const fieldName=key==='product_name'?'product':key==='unit_price'?'unit_price_ex_tax':key;
   return uncertainFields.some(f=>f.row_key===line.row_key&&f.field_name===fieldName&&String(f.value??'')===String(line[key as keyof typeof line]??''))&&!(row?.edit_revision);
  }
+ function selectSupplierTax(current:ReviewDraft,name:string){
+  const supplier=exactReceiptSupplier(suppliersRef.current.rows,name);
+  const policy=supplier?.is_active!==false&&!supplier?.is_removed?supplier?.receipt_tax_policy:null;
+  const prior=current.entryMetadata?.taxPolicy;
+  if(name===current.supplier&&prior)return current;
+  if(current.entryMetadata?.equipment||(!policy&&!prior))return {...current,supplier:name};
+  const cleared=prior&&prior!=='MANUAL'&&(!policy||policy==='MANUAL')?changeReviewTax(receiptEntryDraft(current),'',row?.source_total!=null||row?.amount_override?.total!=null):current;
+  return {...current,tax:cleared.tax,total:cleared.total,supplier:name,entryMetadata:{...current.entryMetadata,taxPolicy:policy||undefined}};
+ }
+ async function saveSupplierTax(){
+  const policy=draft?.entryMetadata?.taxPolicy;
+  if(!catalogSupplier||!policy||!supplierEditable||lock.current||readOnly)return;
+  if(!window.confirm('將「'+catalogSupplier.name+'」設為「'+receiptTaxPolicies[policy]+'」？共用此廠商的門市將套用於新貨單。'))return;
+  lock.current=true;setSaving(true);setSupplierNotice('');setSupplierError('');
+  try{
+   const result=await supabase.rpc('set_supplier_receipt_tax' as never,{p_store:storeId,p_supplier:catalogSupplier.id,p_policy:policy} as never);
+   if(result.error||result.data!==policy)throw Error('SUPPLIER_TAX_SAVE');
+   if(!alive.current)return;
+   const next={store:storeId,rows:suppliersRef.current.rows.map(s=>s.id===catalogSupplier.id?{...s,receipt_tax_policy:policy}:s)};
+   suppliersRef.current=next;setSuppliers(next);setSupplierNotice(catalogSupplier.name+' 已預設為'+receiptTaxPolicies[policy]);
+  }catch{if(alive.current)setError('未能儲存廠商計稅方式，請重試。');}
+  finally{lock.current=false;if(alive.current)setSaving(false);}
+ }
+ function overrideTax(current:ReviewDraft,value:string):ReviewDraft{
+  const changed=changeReviewTax(receiptEntryDraft(current),value,row?.source_total!=null||row?.amount_override?.total!=null);
+  const entryMetadata=current.entryMetadata?.taxPolicy?{...current.entryMetadata,taxPolicy:'MANUAL' as const}:current.entryMetadata;
+  return {...current,entryMetadata,tax:value,total:changed.total};
+ }
  function update(key:keyof Omit<ReviewDraft,'lines'|'receiptCategories'|'entryMetadata'>,value:string){if(key==='supplier'&&draft&&value!==draft.supplier){
   if(draft.lines.some(line=>line.row_key.startsWith('local-catalog-')&&line.quantity.trim())&&!window.confirm('更換供應商會清除目前從常購品項填入的數量。繼續？'))return;
   setDraft(current=>current?{...current,lines:current.lines.filter(line=>!line.row_key.startsWith('local-catalog-'))}:current);
-  }if(key==='supplier'){setCommonOpen(false);historyRequest.current++;setItemPicker(null);setHistoryLoading(false);}setDraft(d=>d?(key==='tax'?changeReviewTax(d,value,row?.source_total!=null||row?.amount_override?.total!=null):key==='supplier'?withCategoryDefaults({...d,supplier:value}):{...d,[key]:value}):d);}
+  }if(key==='supplier'){setCommonOpen(false);historyRequest.current++;setItemPicker(null);setHistoryLoading(false);}setDraft(d=>d?(key==='tax'?overrideTax(d,value):key==='supplier'?withCategoryDefaults(selectSupplierTax(d,value)):{...d,[key]:value}):d);}
  const billableDraft=draft?receiptEntryDraft(draft):null;
  let amounts:ReturnType<typeof receiptEntryAmounts>|null=null;try{if(billableDraft)amounts=receiptEntryAmounts(billableDraft);}catch{/* Invalid input remains in the draft, never coerced to zero. */}
  const equipment=draft?.entryMetadata?.equipment;
@@ -330,7 +380,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
    if(!current)return current;
    const entryMetadata={...current.entryMetadata};
    if(kind==='PURCHASE')delete entryMetadata.equipment;
-   else entryMetadata.equipment={name:'',date:'',model:'',warranty_until:'',...entryMetadata.equipment,kind};
+   else {delete entryMetadata.taxPolicy;entryMetadata.equipment={name:'',date:'',model:'',warranty_until:'',...entryMetadata.equipment,kind};}
    return {...current,entryMetadata};
   });
   setError('');
@@ -474,6 +524,14 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
         <button type="button" onClick={()=>setSupplierOpen(false)}>收起</button>
        </div>}
       </div>
+      {!equipment&&catalogSupplier&&<>
+       <label>計稅方式<select aria-label="貨單計稅方式" disabled={readOnly||saving} value={draft.entryMetadata?.taxPolicy||'MANUAL'}
+        onChange={e=>{const taxPolicy=e.target.value as ReceiptTaxPolicy;setDraft(d=>d?{...d,entryMetadata:{...d.entryMetadata,taxPolicy}}:d);}}>
+        {Object.entries(receiptTaxPolicies).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+       </select></label>
+       {supplierEditable&&!readOnly&&draft.entryMetadata?.taxPolicy&&draft.entryMetadata.taxPolicy!==(catalogSupplier.receipt_tax_policy||'MANUAL')&&
+        <button type="button" className="shell-secondary" disabled={saving} onClick={()=>void saveSupplierTax()}>設為廠商預設</button>}
+      </>}
       {!equipment&&categoryLabels.length>0&&<div className="receipt-category-summary" aria-label="貨單分類">
        <span className="receipt-supplier-category">{categoryLabels.join('、')}</span>
        {categoryLabels.length===1&&categoryLabels[0]===selectedSupplierCategory&&<small>依供應商帶入</small>}

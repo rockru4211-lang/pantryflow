@@ -565,3 +565,42 @@ test('catalog actions can be opened without selecting a line and old codes resol
  x.find(n=>n.type==='CatalogDialog').props.close();
  assert.equal(JSON.stringify(x.states[1]),before);assert.equal(x.calls.length,0);
 });
+
+test('測試廠商 selects 5% on the discounted document, and manual tax stays on this bill',async()=>{
+ const x=harness({manualEntry:true});
+ x.setSuppliers([{id:'test',name:'測試廠商',aliases:['測試別名'],receipt_tax_policy:'ADD5'},{id:'other',name:'乙'}],true);
+ x.effects[1]();await settle();
+ const base={...row,supplier_name:'',tax:null,total:null,status:'UNCHECKED',lines:[
+  {...row.lines[0],quantity:8,unit_price:1000,subtotal:8000},
+  {...row.lines[0],row_key:'line-2',quantity:3,unit_price:500,subtotal:1500}]};
+ x.states[0]=base;x.states[1]=h.reviewDraft(base);
+ const change=(label,value)=>x.find(n=>n.props?.['aria-label']===label).props.onChange({target:{value}});
+ const amounts=()=>[x.states[1].tax,x.states[1].total];
+ change('貨單供應商','測');assert.equal(x.states[1].tax,'');
+ x.button('測試廠商').props.onClick();assert.deepEqual(amounts(),['475','9975']);
+ const saved=h.reviewPayload(base,x.states[1],false);
+ assert.equal(saved.receipt_entry_metadata.taxPolicy,'ADD5');assert.equal(saved.total,9975);
+ const before=x.states[1];
+ const discounted=h.applyReceiptTax(h.setReceiptDocumentDiscount(before,'AMOUNT','100'),before);
+ assert.deepEqual([discounted.tax,discounted.total],['470','9870']);
+ change('第 1 筆 數量','9');assert.deepEqual(amounts(),['525','11025']);
+ change('貨單供應商','乙');assert.equal(x.states[1].tax,'');
+ change('貨單供應商','測試別名');assert.deepEqual(amounts(),['525','11025']);
+ change('貨單稅額','524');assert.deepEqual(amounts(),['524','11024']);
+ change('第 1 筆 數量','8');assert.deepEqual(amounts(),['524','10024']);
+ assert.equal(x.states[1].entryMetadata.taxPolicy,'MANUAL');
+ change('貨單計稅方式','ADD5');assert.deepEqual(amounts(),['475','9975']);
+});
+test('supplier defaults never reprice saved receipts, incomplete lines or printed totals',async()=>{
+ const x=harness();
+ x.setSuppliers([{id:'a',name:'甲',receipt_tax_policy:'ADD5'}]);x.effects[1]();await settle();
+ assert.equal(x.states[1].entryMetadata.taxPolicy,undefined);
+ const old=h.reviewDraft({...row,tax:11,total:111});
+ const next={...old,entryMetadata:{taxPolicy:'ADD5'}};
+ assert.equal(h.applyReceiptTax(next,old,true).total,'111');
+ assert.equal(h.applyReceiptTax(h.changeReviewLine(next,0,'quantity',''),old).tax,'');
+ for(const [taxPolicy,tax] of [['MONTHLY',''],['EXEMPT','0']]){
+  const draft=h.applyReceiptTax({...old,entryMetadata:{taxPolicy}},old);
+  assert.equal(draft.tax,tax);assert.equal(draft.total,'100');
+ }
+});

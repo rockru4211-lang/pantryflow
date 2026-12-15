@@ -38,7 +38,7 @@ export function matchSupplierItems(items:SupplierItem[],query:string,limit=8):Su
  return items.filter(item=>words.every(word=>`${item.name} ${item.specification} ${item.supplier||""}`.normalize("NFKC").toLocaleLowerCase().includes(word))).slice(0,limit);
 }
 
-export type ReceiptSupplierChoice={id:string;name:string;aliases?:string[];is_active?:boolean;is_removed?:boolean;supplier_category?:string};
+export type ReceiptSupplierChoice={receipt_tax_policy?:import('./receipt-review.ts').ReceiptTaxPolicy|null;id:string;name:string;aliases?:string[];is_active?:boolean;is_removed?:boolean;supplier_category?:string};
 const keywordKey=(value:string)=>value.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g,'');
 export type SharedReceiptProduct={
  id:string;name:string;product_code:string|null;base_unit:string|null;specification:string|null;supplierConfirmed?:boolean;sameItemSuggestion?:boolean;

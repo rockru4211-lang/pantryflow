@@ -11,7 +11,9 @@ export const receiptDocumentTypes={PURCHASE:'一般進貨',MAINTENANCE:'設備�
 export type ReceiptDocumentType=keyof typeof receiptDocumentTypes;
 export type ReceiptEquipmentDocument={kind:Exclude<ReceiptDocumentType,'PURCHASE'>;name:string;date:string;model:string;warranty_until:string};
 type DocumentDiscount={kind:'AMOUNT'|'PERCENT';value:number;amount:number};
-type ReceiptEntryMetadata={equipment?:ReceiptEquipmentDocument;discount?:DocumentDiscount};
+export const receiptTaxPolicies={ADD5:'外加稅 5%',EXEMPT:'免稅',MONTHLY:'月底結算',MANUAL:'手動輸入'} as const;
+export type ReceiptTaxPolicy=keyof typeof receiptTaxPolicies;
+type ReceiptEntryMetadata={taxPolicy?:ReceiptTaxPolicy;equipment?:ReceiptEquipmentDocument;discount?:DocumentDiscount};
 export type ReviewAccount=ReceiptAccount&{store_name?:string;receipt_entry_metadata?:ReceiptEntryMetadata;edited_at?:string|null;moved_to_store_id?:string;receipt_categories?:string[];review_completed?:boolean;finance_sent_at?:string|null;received_at?:string|null;entry_completed?:boolean;reviewed?:boolean;run_id:string|null;lines:ReviewLine[];edit_revision:number;adjustment:number;adjustment_note:string;source_changed:boolean;documents?:{id:string;name:string;path:string;mime_type:string;page_order:number}[]};
 export type ReviewDraft={entryMetadata?:ReceiptEntryMetadata;receiptCategories?:string[];supplier:string;date:string;number:string;tax:string;total:string;note:string;adjustment:string;adjustmentNote:string;lines:(Omit<ReviewLine,'quantity'|'unit_price'|'subtotal'|'custody_remaining'>&{custody_remaining?:string;quantity:string;unit_price:string;subtotal:string;discountKind?:'PERCENT'|'AMOUNT';discountValue?:string;categorySource?:ReceiptCategorySource})[]};
 export function reviewDraft(row:ReviewAccount):ReviewDraft{return {entryMetadata:row.receipt_entry_metadata||{},receiptCategories:receiptCategories(row.receipt_categories),supplier:row.supplier_name,date:accountDate(row.receipt_date),number:row.document_number||'',tax:String(row.tax??''),total:String(row.total??''),note:row.note,adjustment:String(roundReceipt((row.adjustment??0)+(row.receipt_entry_metadata?.discount?.amount??0))),adjustmentNote:row.adjustment_note||'',lines:row.lines.map(l=>({...l,custody_remaining:l.custody_remaining==null?undefined:String(l.custody_remaining),quantity:String(l.quantity??''),unit_price:String(validSavedDiscount(l)?l.discount?.base_price??'':l.unit_price??''),subtotal:String(l.subtotal??''),...(validSavedDiscount(l)?{discountKind:l.discount!.kind,discountValue:String(l.discount!.value)}:{})}))};}
@@ -68,6 +70,25 @@ export function changeReviewTax(draft:ReviewDraft,tax:string,keepDocumentTotal=f
   const total=receiptEntryAmounts(next).suggested;
   return total===null?next:{...next,total:String(total)};
  }catch{return next;}
+}
+// Keep the policy with the document. Only recalculate on edits, never on historical reads.
+export function applyReceiptTax(draft:ReviewDraft,previous:ReviewDraft,keepTotal=false):ReviewDraft{
+ const mode=draft.entryMetadata?.taxPolicy;
+ if(draft.entryMetadata?.equipment||!mode||mode==='MANUAL'&&(previous.entryMetadata?.taxPolicy!=='MANUAL'||previous.tax!==draft.tax))return draft;
+ let tax=mode==='MANUAL'?draft.tax:mode==='EXEMPT'?'0':'';
+ try{
+  const net=reviewNet(receiptEntryDraft(draft));
+  if(mode==='ADD5'&&net!==null)tax=String(Math.round(net/20));
+ }catch{/* Incomplete inputs must not produce a saved zero tax. */}
+ let total=draft.total;
+ try{
+  const prior=receiptEntryAmounts(receiptEntryDraft(previous));
+  if(!total.trim()||(!keepTotal&&prior.total===prior.suggested)){
+   const suggested=receiptEntryAmounts({...receiptEntryDraft(draft),tax,total:''}).suggested;
+   total=suggested===null?'':String(suggested);
+  }
+ }catch{if(!keepTotal&&!previous.total.trim())total='';}
+ return {...draft,tax,total};
 }
 export function changeReviewLine(draft:ReviewDraft,index:number,key:string,value:string):ReviewDraft{
  const result={...draft,lines:draft.lines.map((line,i)=>{if(i!==index)return line;const next={...(['product_name','unit','specification'].includes(key)?clearReceiptIngredient(line):line),[key]:value};if(key==='category')next.categorySource='manual';if(key==='product_name'&&value!==line.product_name&&line.categorySource==='item'){next.category='待分類';delete next.categorySource;}if(key==='handling'&&value!==receiptHandling(line)){next.custody_reminder_id='';next.custody_lot_id='';next.custody_event_id='';next.custody_remaining=value==='CUSTODY_RELEASE'?'':undefined;}if(key==='custody_reminder_id'&&value&&receiptHandling(line)==='CUSTODY_RELEASE'){next.custody_lot_id='';next.custody_event_id='';}if(key==='custody_lot_id'&&value)next.custody_reminder_id='';if(key==='handling'&&value==='CUSTODY_RELEASE'){next.discountValue='';next.discount=null;}if(key==='quantity'||key==='unit_price'||key==='discountValue'||key==='discountKind'){try{const q=parseAccountInput(next.quantity),price=parseAccountInput(next.unit_price);next.subtotal=next.discountValue?.trim()?String(discountAmounts(price,q,next.discountKind||'PERCENT',parseAccountInput(next.discountValue)).subtotal??''):q===null||price===null?'':String(Math.round(q*price*10000)/10000);}catch{next.subtotal='';}}return next;})};
@@ -133,7 +154,7 @@ export function reviewPayload(row:ReviewAccount,draft:ReviewDraft,checked:boolea
 
  const removed_row_keys=row.lines.filter(l=>!lines.some(n=>n.row_key===l.row_key)).map(l=>l.row_key);
  const structural=removed_row_keys.length>0||lines.some(l=>l.row_key.startsWith('local-'));
- const metadata={...(equipment?{equipment}:{}),...(discount?{discount}:{})};
+ const metadata={...(!equipment&&draft.entryMetadata?.taxPolicy?{taxPolicy:draft.entryMetadata.taxPolicy}:{}),...(equipment?{equipment}:{}),...(discount?{discount}:{})};
  return {...(draft.entryMetadata!==undefined?{receipt_entry_metadata:metadata}:{}),...(draft.receiptCategories!==undefined?{receipt_categories:receiptCategories(draft.receiptCategories)}:{}),...(structural?{removed_row_keys}:{}),source_fingerprint:row.source_fingerprint,revision:row.revision,header:{supplier_name:draft.supplier.trim(),receipt_date:draft.date||null,document_number:draft.number.trim()},lines,adjustment,adjustment_note:draft.adjustmentNote,tax,total,note:draft.note,checked};
 }
 export function nextReviewId(rows:ReceiptAccount[],id:string){const index=rows.findIndex(r=>r.batch_id===id);return rows.slice(index+1).find(r=>r.record_state==='LIVE'&&r.can_edit&&r.status!=='CHECKED'&&!r.pending)?.batch_id??null;}
