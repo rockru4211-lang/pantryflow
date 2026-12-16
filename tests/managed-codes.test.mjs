@@ -63,3 +63,10 @@ test('recipe CP binding survives reload before price data and never follows a di
  assert.equal(recipeLineCode({...line,ingredient_id:'other'},workspace),'待對應');
  assert.equal(recipeLineCode({ingredient_id:'lemon'},{...workspace,ingredients:[{id:'lemon',name:'檸檬汁 · CP-0188',ingredient_code:'F000001',unit:'瓶'}]}),'CP-0188');
 });
+
+test('saved recipe identities resolve without pricing or ingredient picker data',()=>{
+ const workspace={recipes:[],pricing_loaded:false,recipeCatalogById:{lemon:'CP-0188',cheese:'CP-0077'}};
+ assert.equal(recipeLineCode({ingredient_id:'lemon'},workspace),'CP-0188');
+ assert.equal(recipeLineCode({ingredient_id:'cheese'},workspace),'CP-0077');
+ assert.equal(recipeLineCode({name:'檸檬汁'},workspace),'—');
+});

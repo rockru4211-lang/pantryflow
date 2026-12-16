@@ -115,6 +115,8 @@ export function recipeCost(doc:RecipeDocument,workspace:RecipeWorkspace,visited:
 // Display persistent identity codes; never derive a code from a name or price.
 export function recipeLineCode(line:RecipeLine,workspace?:RecipeWorkspace):string{
  if(line.recipe_id)return workspace?.recipes?.find(r=>r.id===line.recipe_id)?.recipe_code||'—';
+ const savedCode=line.ingredient_id&&workspace?.recipeCatalogById?.[line.ingredient_id];
+ if(savedCode&&/^CP-\d+$/.test(savedCode))return savedCode;
  const binding=line.catalog_binding;
  if(binding&&line.ingredient_id===binding.ingredient_id&&/^CP-\d+$/.test(binding.code))return binding.code;
  if(!workspace?.ingredients)return workspace?.purchaseCatalogCodes?'待對應':'—';
