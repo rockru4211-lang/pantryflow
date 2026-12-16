@@ -4,11 +4,11 @@ import type {PurchasePoint} from './catalog-price-history.ts';
 export const modes=['一般食材','蔬果時價','酒水'] as const;
 export type PriceMode=typeof modes[number];
 export type Preference={mode:PriceMode|null;revision:number};
-export type Preferences={wine?:string[];items:Record<string,Preference>;suppliers:Record<string,Preference>};
+export type Preferences={produce?:string[];counts?:Record<string,{mode:'納入盤點'|'排除盤點'|null;revision:number}>;wine?:string[];items:Record<string,Preference>;suppliers:Record<string,Preference>};
 export type MarketItem={item_code?:string|null;item_name:string;display_name?:string|null;archived?:boolean;supplier_name:string;specification:string;purchase_unit:string;category?:string;purchase_history?:PurchasePoint[]};
 export const normal=(v:string)=>v.normalize('NFKC').toLowerCase().replace(/\s+/gu,'');
 export function modeFor(item:MarketItem,settings:Preferences){
- return settings.items[item.item_code||'']?.mode??settings.suppliers[item.supplier_name]?.mode??(item.category==='酒水'||settings.wine?.includes(item.supplier_name)?'酒水':'一般食材');
+ return settings.items[item.item_code||'']?.mode??settings.suppliers[item.supplier_name]?.mode??(settings.produce?.includes(item.supplier_name)||item.category==='蔬果類'?'蔬果時價':item.category==='酒水'||settings.wine?.includes(item.supplier_name)?'酒水':'一般食材');
 }
 const day=86400000;
 const shift=(iso:string,n:number)=>new Date(Date.parse(iso)+n*day).toISOString().slice(0,10);

@@ -33,3 +33,10 @@ test('wine compares original price and retains real discounts and uncertain pric
  assert.equal(read(a,{...b,base:1010,price:800}).alert,true);
  assert.equal(read({...a,base:undefined},b).missing,true);
 });
+
+test('produce defaults to market pricing independently of count exceptions',()=>{
+ const prefs={produce:['甲'],items:{},suppliers:{},counts:{'CP-0001':{mode:'納入盤點',revision:1}}};
+ assert.equal(modeFor(item([]),prefs),'蔬果時價');
+ assert.equal(modeFor(item([]),{...prefs,items:{'CP-0001':{mode:'一般食材',revision:1}}}),'一般食材');
+ assert.equal(modeFor({...item([]),supplier_name:'乙'},prefs),'一般食材');
+});
