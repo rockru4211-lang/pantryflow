@@ -309,3 +309,20 @@ test('store worksheet adds a CP quote inline and allows undo after row deletion'
  h.click('復原');
  assert.equal(h.props.document.lines[1].ingredient_id,'salt');
 });
+
+test('reopening main and prep drafts restores the selected CP without a catalog response',()=>{
+ for(const kind of ['dish','prep']){
+  const h=harness(new Map(),{storeId:'store'});
+  h.props.document.kind=kind;
+  h.render();
+  const option={ingredient_id:'lemon',ingredient_code:'CP-0188',name:'檸檬汁',unit:'g'};
+  h.picker('輸入食材或配件關鍵字').choose(option);
+  const reopen=()=>harness(new Map(),{storeId:'store',document:JSON.parse(JSON.stringify(h.props.document))});
+  const restored=reopen();
+  assert.match(restored.html(),/CP-0188/);
+  restored.picker('第2項食材名稱').choose({...option,ingredient_id:'salt',ingredient_code:'CP-0060',name:'海鹽'});
+  const changed=harness(new Map(),{storeId:'store',document:JSON.parse(JSON.stringify(restored.props.document))});
+  assert.match(changed.html(),/CP-0060/);
+  assert.doesNotMatch(changed.html(),/CP-0188/);
+ }
+});

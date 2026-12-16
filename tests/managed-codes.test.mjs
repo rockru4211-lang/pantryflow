@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {recipeLineCode} from '../lib/recipe-cost.ts';
 import {viewAccess} from '../lib/data-access.ts';
-test('linked ingredients display common code without altering original identity or cost',()=>{
+test('legacy codes stay hidden without altering original identity or cost',()=>{
  const item={id:'i',name:'麵粉',ingredient_code:'F000002',canonical_code:'F000001',cost_price:32,unit:'kg'};
  const workspace={ingredients:[item],recipes:[]};const before=JSON.stringify(workspace);
- assert.equal(recipeLineCode({ingredient_id:'i'},workspace),'F000001');
+ assert.equal(recipeLineCode({ingredient_id:'i'},workspace),'—');
  assert.equal(JSON.stringify(workspace),before);
 });
 test('component codes come from saved recipe IDs and unresolved links stay unassigned',()=>{
@@ -54,4 +54,12 @@ test('shared supplier binding picks local ID/common name and keeps original rece
  const result=autoMatchReceiptDraft(original,catalog).lines[0];
  assert.equal(result.product_name,'AL洗潔精');assert.equal(result.ingredient_id,'local');assert.equal(result.ingredient_code,'F000090');assert.equal(result.supplier_item_name,'AL清潔劑');assert.equal(result.subtotal,'200');
  assert.equal(autoMatchReceiptDraft({...original,lines:[{...original.lines[0],unit:'箱'}]},catalog).lines[0].ingredient_id,undefined);
+});
+
+test('recipe CP binding survives reload before price data and never follows a different ingredient',()=>{
+ const line=JSON.parse(JSON.stringify({ingredient_id:'lemon',catalog_binding:{ingredient_id:'lemon',code:'CP-0188'}}));
+ const workspace={recipes:[],purchaseCatalogCodes:{}};
+ assert.equal(recipeLineCode(line,workspace),'CP-0188');
+ assert.equal(recipeLineCode({...line,ingredient_id:'other'},workspace),'待對應');
+ assert.equal(recipeLineCode({ingredient_id:'lemon'},{...workspace,ingredients:[{id:'lemon',name:'檸檬汁 · CP-0188',ingredient_code:'F000001',unit:'瓶'}]}),'CP-0188');
 });

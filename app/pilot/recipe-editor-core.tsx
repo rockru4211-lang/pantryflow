@@ -158,7 +158,10 @@ export default function RecipeEditor({onEditParent,storeId,parentRecipeId,docume
    return {...line,...(sized?shared:patch)};
   })});
  }
- const [selectedCatalogCodes,setSelectedCatalogCodes]=useState<Record<string,string>>({});
+ function catalogBinding(item:RecipeIngredientOption){
+  if(!item.ingredient_id||!item.ingredient_code||!/^CP-\d+$/.test(item.ingredient_code))return undefined;
+  return {ingredient_id:item.ingredient_id,code:item.ingredient_code};
+ }
  const [entryKey,setEntryKey]=useState(0);
  const entryRef=useRef<HTMLDivElement>(null);
  const prepChoices=useMemo(()=>recipePrepOptions({id:'',name:'',quantity:'',unit:''},workspace,[recipeId,...excludedRecipeIds])
@@ -177,12 +180,13 @@ export default function RecipeEditor({onEditParent,storeId,parentRecipeId,docume
  function placeEntry(item:RecipeIngredientOption,row?:PurchaseBaselineRow){
   const existing=doc.lines.find(line=>item.ingredient_id&&line.ingredient_id===item.ingredient_id);
   if(existing){
+   const binding=catalogBinding(item);
+   if(binding&&existing.catalog_binding?.code!==binding.code)updateLine(existing.id,{catalog_binding:binding});
    root.current?.querySelector<HTMLInputElement>(`[data-quantity-id="${existing.id}"]`)?.focus();
    return;
   }
   const line:RecipeLine={id:crypto.randomUUID(),name:item.name,unit:recipeUnit(row?.cost_unit||item.unit)||'g',
-   ingredient_id:item.ingredient_id,product_id:item.product_id,quantity:''};
-  if(item.ingredient_id&&item.ingredient_code)setSelectedCatalogCodes(codes=>({...codes,[item.ingredient_id!]:item.ingredient_code!}));
+   catalog_binding:catalogBinding(item),ingredient_id:item.ingredient_id,product_id:item.product_id,quantity:''};
   focusLine.current=line.id;
   onChange({lines:[...doc.lines,line]});
   applyCatalogPrice(line,row);
@@ -198,9 +202,12 @@ export default function RecipeEditor({onEditParent,storeId,parentRecipeId,docume
   setEntryKey(key=>key+1);
  }
  function chooseIngredient(line:RecipeLine,item:RecipeIngredientOption,row?:PurchaseBaselineRow){
-  if(item.ingredient_id&&item.ingredient_code)setSelectedCatalogCodes(codes=>({...codes,[item.ingredient_id!]:item.ingredient_code!}));
-  if(line.ingredient_id===item.ingredient_id&&line.product_id===item.product_id&&line.name===item.name)return;
-  const changes={name:item.name,ingredient_id:item.ingredient_id,product_id:item.product_id};
+  const catalog_binding=catalogBinding(item);
+  if(line.ingredient_id===item.ingredient_id&&line.product_id===item.product_id&&line.name===item.name){
+   if(catalog_binding&&line.catalog_binding?.code!==catalog_binding.code)updateLine(line.id,{catalog_binding});
+   return;
+  }
+  const changes={catalog_binding,name:item.name,ingredient_id:item.ingredient_id,product_id:item.product_id};
   updateLine(line.id,changes);
   if(workspace.can_price&&row?.listed_price!=null&&row.purchase_unit){
    applyCatalogPrice({...line,...changes},row);
@@ -209,7 +216,7 @@ export default function RecipeEditor({onEditParent,storeId,parentRecipeId,docume
   const drafts={...priceDraftRef.current};delete drafts[line.id];stashPrices(drafts);setPriceErrors({});onPriceDraftChange?.();
  }
  function mapIngredient(line:RecipeLine,product_id?:string){
-  updateLine(line.id,{product_id,ingredient_id:undefined});
+  updateLine(line.id,{product_id,ingredient_id:undefined,catalog_binding:undefined});
   const hasQuote=workspace.prices.some(p=>p.key===(product_id?`p:${product_id}`:`n:${line.name.trim().toLowerCase()}`));
   // First-time mapping may retain an unsaved manual quote when no catalog quote exists.
   if(!line.product_id&&product_id&&!hasQuote&&priceDraftRef.current[line.id])return;
@@ -254,7 +261,7 @@ export default function RecipeEditor({onEditParent,storeId,parentRecipeId,docume
   const displayedPrice=draft.amount.trim()&&Number.isFinite(Number(draft.amount))?Number(draft.amount):null;
   return <article className={`recipe-row${result.reason?' recipe-row-pending':''}`} key={line.id} data-line-id={line.id}>
    <div className="recipe-row-main recipe-row-with-code">
-    <span className="recipe-material-code" aria-label={`${line.name}品號`}>{(line.ingredient_id&&selectedCatalogCodes[line.ingredient_id])||recipeLineCode(line,workspace)}</span>
+    <span className="recipe-material-code" aria-label={`${line.name}品號`}>{recipeLineCode(line,workspace)}</span>
     <div className="recipe-row-name">{line.recipe_id?<button type="button" className="recipe-name-button" aria-label={`查看${line.name}組成`} onClick={()=>{setExpandedPrep(line.recipe_id!);root.current?.querySelector('.recipe-component-tabs')?.scrollIntoView({block:'nearest',behavior:'smooth'});}}>{line.name}<span className="recipe-tag">配件</span><ChevronDown size={16}/></button>:<RecipeIngredientQuickPick storeId={storeId} label={`第${index+1}項食材名稱`} name={ingredients.find(item=>item.ingredient_id&&item.ingredient_id===line.ingredient_id)?.name||line.name} options={ingredients} disabled={locked||readOnly} preparations={storeId?prepChoices.filter(prep=>!doc.lines.some(other=>other.recipe_id===prep.id)):[]}
      choosePrep={id=>{linkPrep(line,id);setExpandedPrep(id);}}
      choose={(item,row)=>chooseIngredient(line,item,row)} create={workspace.can_price?onCreateIngredient:undefined}/>}{!line.recipe_id&&supplierContext&&<small className="recipe-supplier-context">{supplierContext}</small>}{!worksheet&&recipeNoteText(line,doc.notes)&&<small className="recipe-source-micro">{recipeNoteText(line,doc.notes)}</small>}</div>
@@ -292,7 +299,6 @@ export default function RecipeEditor({onEditParent,storeId,parentRecipeId,docume
        {kind!=='prep'&&storeId&&<RecipeIngredientQuickPick storeId={storeId} label="搜尋食材" name="" searchTerm={search}
         options={ingredients} disabled={locked||readOnly} create={workspace.can_price?onCreateIngredient:undefined}
         choose={item=>{
-         if(item.ingredient_id&&item.ingredient_code)setSelectedCatalogCodes(codes=>({...codes,[item.ingredient_id!]:item.ingredient_code!}));
          choosePick(item.name,recipeUnit(item.unit),item.product_id,undefined,item.ingredient_id);
         }}/>}
        {kind!=='products'&&preps.slice(0,15).map(r=><button key={r.id} onClick={()=>choosePick(r.document.name,r.document.unit,undefined,r.id)}><span><strong><span className="recipe-picker-code">{r.recipe_code||'—'}</span>{r.document.name}<em>配件</em></strong><small>製成 {r.document.yield||'待填'} {r.document.unit}</small></span><Plus size={19}/></button>)}

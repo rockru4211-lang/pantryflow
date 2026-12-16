@@ -58,7 +58,7 @@ function RecipeWorkspaceSession({initialRecipeId,initialSearch,store,userId,tool
   // Show saved costs immediately while the separate automatic trial refreshes.
   if(!refreshPrices)return {...cloudRef.current,...saved,prices:cloudRef.current.prices,products:cloudRef.current.products,ingredients:cloudRef.current.ingredients,pricing_loaded:cloudRef.current.pricing_loaded??false};
   // Price loading may fail independently. It never erases the saved recipe costs.
-  if(!pricingFlight.current)pricingFlight.current=Promise.all([readWorkspace<Partial<RecipeWorkspace>>(store.id,'recipes.pricing'),readWorkspace<Partial<RecipeWorkspace>>(store.id,'recipes.catalog'),readPurchaseCatalogCodes(store.id).catch(()=>({}))]).then(([prices,catalog,purchaseCatalogCodes])=>({...catalog,...prices,purchaseCatalogCodes})).finally(()=>{pricingFlight.current=null;});
+  if(!pricingFlight.current)pricingFlight.current=Promise.all([readWorkspace<Partial<RecipeWorkspace>>(store.id,'recipes.pricing'),readWorkspace<Partial<RecipeWorkspace>>(store.id,'recipes.catalog'),readPurchaseCatalogCodes(store.id).catch(()=>undefined)]).then(([prices,catalog,purchaseCatalogCodes])=>({...catalog,...prices,purchaseCatalogCodes:purchaseCatalogCodes??cloudRef.current.purchaseCatalogCodes??{}})).finally(()=>{pricingFlight.current=null;});
   try{
    const pricing=await pricingFlight.current,complete={...saved,...pricing,recipes:saved.recipes.map(card=>({...card,...pricing.latest_costs?.find(row=>row.id===card.id)}))};
    if(mounted.current&&sequence===readSequence.current){cloudRef.current=complete;setCloud(complete);setPriceError('');}
@@ -79,7 +79,7 @@ function RecipeWorkspaceSession({initialRecipeId,initialSearch,store,userId,tool
    // Keep the original action/token when replaying a legacy pending request.
    const result=pending.extra?await writeOperation<{revision:number;cost:RecipeCard['cost'];accepted_lines:string[];ingredient_revisions:{id:string;revision:number}[]}>(store.id,'recipe.commit',{id:pending.id,revision:pending.revision,document:pending.document,prices:prices.map(price=>{const sent={...price};delete (sent as Partial<typeof sent>).draft_snapshot;return sent;})},pending.request,AbortSignal.timeout(12000)):
     {...await writeOperation<{revision:number;cost:RecipeCard['cost']}>(store.id,'recipe.save',{id:pending.id,revision:pending.revision,document:pending.document},pending.request,AbortSignal.timeout(12000)),accepted_lines:[],ingredient_revisions:[]};
-   const savedCard:RecipeCard={id:pending.id,revision:result.revision,document:pending.document,cost:result.cost,cost_loaded:true,updated_at:new Date().toISOString()};
+   const savedCard:RecipeCard={recipe_code:cloudRef.current.recipes.find(card=>card.id===pending.id)?.recipe_code,id:pending.id,revision:result.revision,document:pending.document,cost:result.cost,cost_loaded:true,updated_at:new Date().toISOString()};
    cloudRef.current={...cloudRef.current,recipes:[savedCard,...cloudRef.current.recipes.filter(card=>card.id!==pending.id)]};
    setCloud(current=>({...current,recipes:[savedCard,...current.recipes.filter(card=>card.id!==pending.id)]}));
    const revisions=new Map(result.ingredient_revisions.map(row=>[row.id,row.revision]));

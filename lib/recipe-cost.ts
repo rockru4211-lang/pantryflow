@@ -115,8 +115,16 @@ export function recipeCost(doc:RecipeDocument,workspace:RecipeWorkspace,visited:
 // Display persistent identity codes; never derive a code from a name or price.
 export function recipeLineCode(line:RecipeLine,workspace?:RecipeWorkspace):string{
  if(line.recipe_id)return workspace?.recipes?.find(r=>r.id===line.recipe_id)?.recipe_code||'—';
- if(!workspace?.ingredients)return '—';
+ const binding=line.catalog_binding;
+ if(binding&&line.ingredient_id===binding.ingredient_id&&/^CP-\d+$/.test(binding.code))return binding.code;
+ if(!workspace?.ingredients)return workspace?.purchaseCatalogCodes?'待對應':'—';
  const group=canonicalIngredientGroups(workspace.ingredients).find(g=>g.members.some(m=>m.id===line.ingredient_id));
  const code=group?.row.canonical_code||group?.row.ingredient_code;
- return workspace.purchaseCatalogCodes?(code&&workspace.purchaseCatalogCodes[code]?.code)||'待對應':code||'—';
+ if(code&&/^CP-\d+$/.test(code))return code;
+ const member=group?.members.find(item=>item.id===line.ingredient_id);
+ // The catalog selection RPC names newly linked local masters with an explicit CP suffix.
+ const localCode=member?.name?.match(/ · (CP-\d+)$/)?.[1];
+ if(localCode)return localCode;
+ if(workspace.purchaseCatalogCodes)return (code&&workspace.purchaseCatalogCodes[code]?.code)||'待對應';
+ return code&&!/^F\d+$/.test(code)?code:'—';
 }
