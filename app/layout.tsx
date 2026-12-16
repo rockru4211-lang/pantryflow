@@ -11,9 +11,9 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(publicUrl),
-  title: "百花猿｜營運整合系統",
+  title: "百花猿",
   description: "百花猿餐飲公司專屬的進貨、請購、盤點庫存與成本整合系統，涵蓋 BeApe 與 Gras 兩家門市。",
-  applicationName: "百花猿｜營運整合系統",
+  applicationName: "百花猿",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
@@ -21,13 +21,13 @@ export const metadata: Metadata = {
     statusBarStyle: "black-translucent",
   },
   openGraph: {
-    title: "百花猿｜營運整合系統",
+    title: "百花猿",
     description: "整合 BeApe、Gras 兩家門市的進貨、請購、盤點庫存與成本資料。",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "百花猿｜營運整合系統",
+    title: "百花猿",
     description: "整合 BeApe、Gras 兩家門市的進貨、請購、盤點庫存與成本資料。",
   },
   icons: {

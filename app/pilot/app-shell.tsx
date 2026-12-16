@@ -89,7 +89,6 @@ export function BrandLoadingScreen() {
         <DaisyLogo className="beape-loading-logo" />
         <h1 id="beape-loading-title">百花猿</h1>
         <p className="beape-loading-english">BeApe · Gras</p>
-        <p className="beape-loading-subtitle">營運整合系統</p>
         <div className="beape-loading-status" role="status">
           <span className="beape-loading-track" aria-hidden="true"><span /></span>
           <p>正在載入…</p>
@@ -103,7 +102,7 @@ export function AuthBrand() {
   return (
     <div className="brand-lockup">
       <span className="brand-glyph"><DaisyLogo title="百花猿" /></span>
-      <span><strong>百花猿</strong><small>BeApe・Gras 營運整合系統</small></span>
+      <span><strong>百花猿</strong><small>BeApe・Gras</small></span>
     </div>
   );
 }

@@ -30,7 +30,6 @@
   letter-spacing: .28em;
   text-indent: .28em;
 }
-.beape-loading-subtitle { margin: 14px 0 0; font-size: 14px; letter-spacing: .3em; text-indent: .3em; }
 .beape-loading-status { margin-top: 44px; }
 .beape-loading-track { display: block; width: 192px; height: 4px; overflow: hidden; border-radius: 4px; background: var(--beape-line); }
 .beape-loading-track > span {

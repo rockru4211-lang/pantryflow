@@ -8,7 +8,7 @@ const client = await readFile(new URL('../app/pilot/pilot-client.tsx', import.me
 const releaseChecklist = await readFile(new URL('../docs/merchant-beta-release-checklist.md', import.meta.url), 'utf8');
 
 test('Baihuayuan PWA uses its approved identity and existing production start URL', () => {
-  assert.match(manifest, /name: "百花猿｜營運整合系統"/);
+  assert.match(manifest, /name: "百花猿"/);
   assert.match(manifest, /short_name: "百花猿"/);
   assert.match(manifest, /const publicUrl = "https:\/\/beape-ops\.rockru4211\.workers\.dev"/);
   assert.match(manifest, /start_url: publicUrl/);
