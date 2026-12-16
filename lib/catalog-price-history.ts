@@ -1,7 +1,7 @@
 import {measureUnit} from './measure-unit.ts';
 
 export type PriceReview={reason:string;note:string;revision:number};
-export type PurchasePoint={token?:string;batch?:string;base?:number;reviews?:Record<string,PriceReview>;date:string;price:number;store:string;supplier:string;live:boolean};
+export type PurchasePoint={quantity?:number;amount?:number;token?:string;batch?:string;base?:number;reviews?:Record<string,PriceReview>;date:string;price:number;store:string;supplier:string;live:boolean};
 type Item={item_code?:string|null;item_name:string;display_name?:string|null;purchase_unit:string;specification:string;supplier_name:string;archived?:boolean;purchase_history?:PurchasePoint[]};
 export type Period='month'|'3'|'6'|'custom';
 export function priceRange(today:string,period:Exclude<Period,'custom'>){
@@ -15,7 +15,7 @@ function compare(price:number,start:number){
  const delta=Math.round((price-start)*10000)/10000;
  return {delta,percent:delta/start*100,alert:Math.round(delta*10000)*10>Math.round(start*10000)};
 }
-export function catalogChanges(items:Item[],from:string,to:string,store:string,search:string,direction:string,sort:string){
+export function catalogChanges(items:Item[],from:string,to:string,store:string,search:string,direction:string,sort:string,wine=false){
  if(!from||!to||from>to)return [];
  return items.flatMap(item=>{
   if(item.archived||!item.item_code?.match(/^CP-\d+$/))return [];
@@ -36,12 +36,18 @@ export function catalogChanges(items:Item[],from:string,to:string,store:string,s
    const anchor=group.find(p=>p.date<from);
    if(anchor)points.push(anchor);
    const latest=points[0],opening=points[points.length-1];
-   if(!points.some(p=>p.price!==opening.price))return [];
-   const result=compare(latest.price,opening.price);
+   const basis=(p:PurchasePoint)=>wine?p.base:p.price;
+   const start=basis(opening),end=basis(latest);
+   const changed=points.some(p=>p.price!==opening.price);
+   const baseChanged=wine&&new Set(points.map(basis).filter(n=>n!=null)).size>1;
+   if(!changed&&!baseChanged)return [];
+   const missing=!start||!end;
+   const result=missing?{delta:0,percent:0,alert:false}:compare(end,start);
+   if(wine)result.alert=baseChanged;
    if(direction==='up'&&result.delta<=0||direction==='down'&&result.delta>=0||direction==='alert'&&!result.alert)return [];
    const history=points.map((p,i)=>({...p,opening:p===anchor,change:points[i+1]?compare(p.price,points[i+1].price):null}));
    return [{id:JSON.stringify([item.item_code,vendor,item.purchase_unit,item.specification]),name:item.display_name||item.item_name,code:item.item_code,
-    unit:measureUnit(item.purchase_unit),spec:item.specification,supplier,latest,opening,history,...result}];
+    unit:measureUnit(item.purchase_unit),spec:item.specification,supplier,latest,opening,history,missing,...result}];
   });
  }).sort((a,b)=>(sort==='date'?0:sort==='asc'?a.percent-b.percent:b.percent-a.percent)||b.latest.date.localeCompare(a.latest.date)||a.id.localeCompare(b.id));
 }
