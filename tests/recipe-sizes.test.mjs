@@ -50,7 +50,7 @@ test('Excel and print export separate sizes using actual shared costs and origin
  const entries=recipeExportEntries(workspace,['r']);assert.equal(entries.length,2);
  assert.deepEqual(entries.map(e=>e.card.document.name),['小牛佐羊肚菌醬 · 25 OZ','小牛佐羊肚菌醬 · 24 OZ']);
  close(entries[0].card.cost.total,1534);close(entries[1].card.cost.total,1476);
- const sheets=recipeWorkbookData('BeApe',workspace,['r'],true,{r:'小牛排'});assert.equal(sheets[0].rows.length,3);assert.equal(sheets[0].rows[1][1],'小牛排');assert.equal(sheets[0].rows[1][7],1534);
+ const sheets=recipeWorkbookData('BeApe',workspace,['r'],true,{r:'小牛排'});assert.equal(sheets[0].rows.length,3);assert.equal(sheets[0].rows[1][1],'小牛排');assert.equal(sheets[0].rows[1][9],1534);
  const html=recipePrintHtml('BeApe',workspace,['r'],true);assert.match(html,/25 OZ/);assert.match(html,/24 OZ/);assert.doesNotMatch(html,/99,999/);
  assert.equal(JSON.stringify(workspace),before);
 });
