@@ -1,4 +1,5 @@
 'use client';
+import {InventoryLinkDialog,productId,type LinkControl} from './inventory-links';
 import {inventoryValuationDraft,type InventoryValuationChoice} from '@/lib/inventory-valuation';
 import {clearChangedAutomaticUnit} from '@/lib/cost-price';
 import {usesPackageSpecification,formatPurchaseSpecification} from '@/lib/purchase-specification';
@@ -17,7 +18,7 @@ import './operations-sheet.css';
 import './report-table.css';
 import './backoffice-stock-display.css';
 import {distinctCountName,groupStockRows,stockCategory} from '@/lib/backoffice-stock-display';
-export type SheetProps={receiptSummary?:{active:boolean;onChange:(active:boolean)=>void};onInventoryValuation?:(row:SheetRow,apply?:(choice:InventoryValuationChoice)=>void)=>void;onInventoryPriceSource?:(batchId:string)=>void;onAdd?:()=>void;addLabel?:string;submitEligible?:(row:SheetRow)=>boolean;submitBatchKey?:(row:SheetRow)=>string;autoRefresh?:boolean;reportDate?:string|null;nameBadge?:(row:SheetRow)=>ReactNode;inventoryLayout?:boolean;inventoryBackoffice?:boolean;inventoryOpening?:{visible:boolean;onChange:(visible:boolean)=>void};reportLabel?:string;reportSummary?:(rows:SheetRow[])=>ReactNode;compactDetails?:boolean;cloudDraft?:{read:()=>Promise<SheetDraft|null>;save:(rows:SheetRow[],expected:string|null,token:string)=>Promise<SheetDraft>};userId:string;title:string;scope:string;rows:SheetRow[];columns:SheetColumn[];defaults:SheetValues;loading:boolean;error:string;month:string;dateRange?:WorkDateRange;onDateRange?:(range:WorkDateRange)=>void;onMonth:(month:string)=>void;onRefresh:()=>Promise<void>;onExport?:(rows:SheetRow[])=>Promise<void>;onSave:(row:SheetRow)=>Promise<void>;onRemove:(rows:SheetRow[],restore:boolean)=>Promise<void>;registerLeave?:(guard:(()=>Promise<boolean>)|null)=>void;summary?:ReactNode;special?:ReactNode;readOnly?:boolean;canExport?:boolean;deleteNote?:string;onSubmit?:(rows:SheetRow[])=>Promise<void>;onPrice?:(rows:SheetRow[])=>Promise<SheetRow[]>;onSource?:(row:SheetRow)=>void;openReceiptEditor?:boolean};
+export type SheetProps={inventoryLinks?:LinkControl;receiptSummary?:{active:boolean;onChange:(active:boolean)=>void};onInventoryValuation?:(row:SheetRow,apply?:(choice:InventoryValuationChoice)=>void)=>void;onInventoryPriceSource?:(batchId:string)=>void;onAdd?:()=>void;addLabel?:string;submitEligible?:(row:SheetRow)=>boolean;submitBatchKey?:(row:SheetRow)=>string;autoRefresh?:boolean;reportDate?:string|null;nameBadge?:(row:SheetRow)=>ReactNode;inventoryLayout?:boolean;inventoryBackoffice?:boolean;inventoryOpening?:{visible:boolean;onChange:(visible:boolean)=>void};reportLabel?:string;reportSummary?:(rows:SheetRow[])=>ReactNode;compactDetails?:boolean;cloudDraft?:{read:()=>Promise<SheetDraft|null>;save:(rows:SheetRow[],expected:string|null,token:string)=>Promise<SheetDraft>};userId:string;title:string;scope:string;rows:SheetRow[];columns:SheetColumn[];defaults:SheetValues;loading:boolean;error:string;month:string;dateRange?:WorkDateRange;onDateRange?:(range:WorkDateRange)=>void;onMonth:(month:string)=>void;onRefresh:()=>Promise<void>;onExport?:(rows:SheetRow[])=>Promise<void>;onSave:(row:SheetRow)=>Promise<void>;onRemove:(rows:SheetRow[],restore:boolean)=>Promise<void>;registerLeave?:(guard:(()=>Promise<boolean>)|null)=>void;summary?:ReactNode;special?:ReactNode;readOnly?:boolean;canExport?:boolean;deleteNote?:string;onSubmit?:(rows:SheetRow[])=>Promise<void>;onPrice?:(rows:SheetRow[])=>Promise<SheetRow[]>;onSource?:(row:SheetRow)=>void;openReceiptEditor?:boolean};
 export default function OperationsSheet(p:SheetProps){
  const [saveProgress,setSaveProgress]=useState('');
  const [onlyMissing,setOnlyMissing]=useState(false),[draftView,setDraftView]=useState(false);
@@ -82,7 +83,7 @@ export default function OperationsSheet(p:SheetProps){
  useEffect(()=>{registerLeave?.(guard);const before=(e:BeforeUnloadEvent)=>{if(lock.current||draftRef.current.length){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',before);return()=>{registerLeave?.(null);window.removeEventListener('beforeunload',before);};},[registerLeave,guard]);
  const currentIds=new Set(p.rows.map(r=>r.id));
  const dirtyIds=new Set(dirty.map(r=>r.id));
- const base=[...Object.values(drafts).filter(r=>r.fresh||!currentIds.has(r.id)).map(r=>r.fresh?r:{...r,locked:true}),...p.rows.map(r=>{const draft=drafts[r.id];return draft&&r.id!==dialogRow?.id?{...draft,locked:r.locked,state:r.state,values:p.inventoryLayout?{...draft.values,code:r.values.code,opening:r.values.opening,original_purchase:r.values.original_purchase,supplier:r.values.supplier,supplier_search:r.values.supplier_search,official_name:r.values.official_name,count_alias:r.values.count_alias,inventory_spec:r.values.inventory_spec,inventory_category:r.values.inventory_category}:draft.values}:r;})];
+ const base=[...Object.values(drafts).filter(r=>r.fresh||!currentIds.has(r.id)).map(r=>r.fresh?r:{...r,locked:true}),...p.rows.map(r=>{const draft=drafts[r.id];return draft&&r.id!==dialogRow?.id?{...draft,locked:r.locked,state:r.state,values:p.inventoryLayout?{...draft.values,code:r.values.code,catalog_price:r.values.catalog_price,opening:r.values.opening,original_purchase:r.values.original_purchase,supplier:r.values.supplier,supplier_search:r.values.supplier_search,official_name:r.values.official_name,count_alias:r.values.count_alias,inventory_spec:r.values.inventory_spec,inventory_category:r.values.inventory_category}:draft.values}:r;})];
  const zoneMatch=(r:SheetRow)=>!zone||r.values.zone?.split('、').includes(zone);
  const isMissing=(r:SheetRow)=>r.values.amount==null||r.values.amount.trim()===''||desktopInventoryReading&&!!pendingConversion(r);
  const searchable=(r:SheetRow)=>{
@@ -93,7 +94,9 @@ export default function OperationsSheet(p:SheetProps){
  const rowCategories=(r:SheetRow)=>(r.meta as {receipt_categories?:string[]}|undefined)?.receipt_categories||(r.values.receipt_categories||'').split('、').filter(Boolean);
  const inRange=(r:SheetRow)=>sheetRowInDateRange(r,p.dateRange);
  const periodRows=base.filter(inRange);
- const matches=(r:SheetRow)=>zoneMatch(r)&&Object.entries(filters).every(([key,value])=>!value||(key==='receipt_categories'?(value==='__uncategorized'?!rowCategories(r).length:rowCategories(r).includes(value)):key==='inventory_category'?inventoryGroup(r).category===value:key==='supplier'&&p.inventoryBackoffice?inventoryGroup(r).supplier===value:r.values[key]===value));
+ const [pairId,pair]=useState('');
+ const [unmatched,filterUnmatched]=useState(false);
+ const matches=(r:SheetRow)=>(!unmatched||!r.values.code)&&zoneMatch(r)&&Object.entries(filters).every(([key,value])=>!value||(key==='receipt_categories'?(value==='__uncategorized'?!rowCategories(r).length:rowCategories(r).includes(value)):key==='inventory_category'?inventoryGroup(r).category===value:key==='supplier'&&p.inventoryBackoffice?inventoryGroup(r).supplier===value:r.values[key]===value));
  const sorted=receiptSorting?sortReceiptSheetRows(base,p.rows,sort.key,sort.direction):p.inventoryLayout?sortInventorySheetRows(base,p.rows):base;
  const visible=sorted.filter(r=>(inRange(r)||dirtyIds.has(r.id))&&matches(r)&&(!draftView||dirtyIds.has(r.id))&&(!onlyMissing||isMissing(r)||editing&&dirtyIds.has(r.id))&&(r.state||'LIVE')===state&&searchable(r));
  const canShowReceiptSummary=receiptSorting&&!!p.receiptSummary&&!editing&&!rowEditing&&!draftView;
@@ -201,14 +204,25 @@ export default function OperationsSheet(p:SheetProps){
  function canValueInventory(row:SheetRow){
   return p.onInventoryValuation&&!blocked&&!busy&&!rowEditing&&!row.locked&&!row.fresh&&state==='LIVE'&&(editing||isMissing(row))&&Number(row.values.quantity)>0;
  }
+ const pairing=pairId?p.rows.find(r=>r.id===pairId):undefined;
+ const unpaired=pairing?visible.filter(r=>!r.fresh&&r.state==='LIVE'&&!r.values.code&&productId(r)&&productId(r)!==productId(pairing)):[];
+ const pendingIds=new Set(unpaired.map(r=>r.id));
+ const following=pairing?(visible.slice(visible.findIndex(v=>v.id===pairId)+1).find(r=>pendingIds.has(r.id))||unpaired[0]):undefined;
  function mainCell(row:SheetRow,col:SheetColumn){
+  if(col.key==='code'&&p.inventoryLinks&&!row.fresh){
+   const code=row.values.code;
+   if(!p.inventoryLinks.data?.editable||!productId(row)||row.state!=='LIVE')return code||'—';
+   return <button type="button" className="stock-link-code" disabled={busy||p.loading}
+    title={code?'修改配對 '+(row.values.catalog_price||''):'對應食材價格表'}
+    aria-label={row.values.name+(code?' 修改配對 '+code:' 配對')} onClick={()=>pair(row.id)}>{code||'配對'}</button>;
+  }
   if(desktopInventoryReading){
    const {name,official_name,count_alias,inventory_spec,unit,quantity,price,amount,price_source,original_purchase}=row.values;
    if(col.key==='name'){
     const formal=official_name||name;
     const alias=distinctCountName(formal,count_alias||name);
     return <><button type="button" className="inventory-name-details" aria-label={`${formal} 更多明細`} aria-expanded={more===row.id||!!row.fresh}
-     onClick={()=>setMore(more===row.id?null:row.id)}><strong className="inventory-formal-name">{formal}</strong></button>{alias&&<small className="stock-count-alias">門市別名　{alias}</small>}</>;
+     onClick={()=>setMore(more===row.id?null:row.id)}><strong className="inventory-formal-name">{formal}</strong></button>{alias&&<small className="stock-count-alias">門市別名　{alias}</small>}{row.values.catalog_price&&<small className="stock-count-alias">最新進價　{row.values.catalog_price}</small>}</>;
    }
    if(col.key==='inventory_spec')return inventory_spec||'—';
    if(col.key==='quantity')return quantity?.trim()?<>
@@ -302,6 +316,7 @@ export default function OperationsSheet(p:SheetProps){
   {!p.inventoryLayout&&filterColumns.filter(c=>!receiptSorting||['supplier','receipt_categories'].includes(c.key)).map(col=><select key={col.key} aria-label={`篩選${col.label}`} value={filters[col.key]||''} onChange={e=>changeFilter(col.key,e.target.value)}><option value="">全部{col.label}</option>{col.key==='receipt_categories'&&<option value="__uncategorized">未分類</option>}{(col.key==='receipt_categories'?receiptCategoryOptions(periodRows.map(r=>({receipt_categories:rowCategories(r)}))):[...new Set(periodRows.map(r=>r.values[col.key]).filter(Boolean))].sort()).map(v=><option key={v}>{v}</option>)}</select>)}
   <input aria-label="搜尋明細" type="search" placeholder={p.inventoryBackoffice?'搜尋品名、別名或品號':p.inventoryLayout?'搜尋品名、編碼或供應商':'搜尋品名、供應商、備註…'} value={query} onChange={e=>{setQuery(e.target.value);changePage(0);}}/>
   {inventoryFilters}
+  {p.inventoryLinks&&(p.inventoryLinks.error?<button type="button" className="sheet-button" onClick={p.inventoryLinks.retry}>品號讀取失敗，重試</button>:<label className="inventory-opening-toggle"><input type="checkbox" disabled={!p.inventoryLinks.data} checked={unmatched} onChange={e=>{filterUnmatched(e.target.checked);changePage(0);}}/>{p.inventoryLinks.data?'未配對':'讀取品號中…'}</label>)}
   {p.inventoryOpening&&<label className="inventory-opening-toggle"><input type="checkbox" checked={p.inventoryOpening.visible} onChange={e=>p.inventoryOpening?.onChange(e.target.checked)}/>顯示期初</label>}
  </div>;
  function sourceButton(row:SheetRow){
@@ -397,6 +412,7 @@ export default function OperationsSheet(p:SheetProps){
   </table>}</div>
   {p.columns.filter(c=>c.options).map(c=><datalist key={c.key} id={`${p.scope}-${c.key}`}>{c.options?.map(v=><option key={v} value={v}/>)}</datalist>)}
   <footer className={receiptSorting?'receipt-sheet-footer':undefined}>{receiptSorting?<><span>{summaryActive?`共 ${receiptGroups.length} 項・${visible.length} 筆進貨・顯示 ${pagination.start}–${pagination.end} 項`:`共 ${visible.length} 筆・顯示 ${pagination.start}–${pagination.end} 筆`}{!summaryActive&&chosen.length?`・已選取 ${chosen.length} 筆（含其他頁）`:''}{dirty.length?`・${dirty.length} 筆尚未儲存`:''}</span><nav className="receipt-pagination" aria-label="進貨明細分頁"><label><span className="receipt-sr-only">每頁筆數</span><select aria-label="每頁筆數" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));changePage(0);}}>{[10,20,50].map(size=><option key={size} value={size}>每頁 {size} {summaryActive?'項':'筆'}</option>)}</select></label><button className="sheet-button" aria-label="上一頁明細" disabled={busy||pagination.page===0} onClick={()=>changePage(pagination.page-1)}>上一頁</button><span aria-live="polite">{pagination.page+1}／{pagination.pages}</span><button className="sheet-button" aria-label="下一頁明細" disabled={busy||pagination.page+1>=pagination.pages} onClick={()=>changePage(pagination.page+1)}>下一頁</button></nav></>:<>{(p.compactDetails||p.inventoryBackoffice)?`共 ${visible.length} 筆`:`已選取 ${chosen.length} 筆`}{dirty.length?`・${dirty.length} 筆尚未儲存`:''}</>}</footer>
+  {pairing&&p.inventoryLinks?.data&&<InventoryLinkDialog key={pairing.id} row={pairing} control={p.inventoryLinks} onClose={()=>pair('')} next={following&&!pairing.values.code?()=>pair(following.id):undefined}/>}
   {dialogRow&&<WorkspaceEditDialog title={p.scope.startsWith('transfer-')?'編輯調撥':p.scope.startsWith('waste-')?'編輯廢棄':'編輯明細'} busy={busy} onClose={()=>void cancel()}>
    <div className="workspace-edit-fields">{dialogColumns.map(col=>dialogField(dialogRow,col))}</div>
    {dialogExtras.length>0&&<details className="workspace-edit-more">

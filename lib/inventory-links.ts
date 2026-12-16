@@ -1,0 +1,34 @@
+import {measureUnit} from './measure-unit.ts';
+export type InventoryItem={
+ source_row:number;item_code:string;item_name:string;supplier_name:string;specification:string;
+ purchase_unit:string;listed_price:number|null;archived?:boolean;legacy_item_code?:string;store_alias?:string;
+ catalog_aliases?:{name:string}[];cost_amount?:number|null;cost_unit?:string|null;
+};
+export type InventoryLinks={
+ editable:boolean;items:InventoryItem[];links:Record<string,{source:number;revision:number}>;
+ peers:{name:string;spec:string|null;source:number}[];
+};
+const key=(s?:string|null)=>(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+export const currentItem=(i:InventoryItem)=>!i.archived&&/^CP-\d+$/.test(i.item_code);
+export function findInventoryItems(data:InventoryLinks,query:string,name:string,spec:string,supplier:string,legacy:string){
+ const peer=new Set(data.peers.filter(p=>key(p.name)===key(name)&&key(p.spec)===key(spec)).map(p=>p.source));
+ const words=query.trim().toLowerCase().normalize('NFKC').split(/\s+/);
+ return data.items.filter(currentItem).map(item=>{
+  const text=key([item.item_code,item.item_name,item.store_alias,item.supplier_name,item.specification,...(item.catalog_aliases||[]).map(a=>a.name)].join(' '));
+  const recommended=peer.has(item.source_row);
+  const score=Number(recommended)*8+Number(!!legacy&&legacy===item.legacy_item_code)*4+
+    Number(key(item.item_name)===key(name))*2+Number(key(item.supplier_name)===key(supplier));
+  return {item,recommended,score,text};
+ }).filter(x=>words.every(w=>x.text.includes(w))).sort((a,b)=>b.score-a.score);
+}
+export function linkPrice(i:InventoryItem,unit:string){
+ if(i.listed_price==null||!i.purchase_unit||!unit)return null;
+ const u=measureUnit(unit),base=measureUnit(i.purchase_unit);
+ if(u===base)return i.listed_price;
+ const factors:Record<string,[string,number]>={'公斤':['g',1000],'台斤':['g',600],'克':['g',1],'公升':['ml',1000],ml:['ml',1]};
+ const from=measureUnit(i.cost_amount&&i.cost_unit?i.cost_unit:base);
+ const a=factors[from],b=factors[u];
+ const amount=i.listed_price/(i.cost_amount&&i.cost_unit?i.cost_amount:1);
+ if(from===u)return amount;
+ return a&&b&&a[0]===b[0]?amount*b[1]/a[1]:null;
+}

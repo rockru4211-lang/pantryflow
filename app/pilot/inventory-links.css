@@ -1,0 +1,9 @@
+.stock-link{display:grid;gap:12px;min-height:0;overflow:auto;padding:18px;color:#594338}
+.stock-link :is(input,select){display:block;width:100%;min-height:40px;border:1px solid #d9cabb;border-radius:6px;background:white;color:inherit;padding:8px}
+.stock-link small{display:block;color:#74645a;font-size:13px;line-height:1.6}
+.stock-link p{margin:0}
+.stock-link [role=alert]{color:#a3311b}
+.stock-results{max-height:48vh;overflow:auto}
+.stock-results button{display:block;text-align:left;width:100%;padding:12px 8px;background:white;color:inherit;border:0;border-bottom:1px solid #eee3db;cursor:pointer}
+.stock-results button:is(:focus,:hover){background:#f7eee1}
+.inventory-sheet-streamlined .stock-link-code{font:inherit;color:#724b32;border:0;background:transparent;text-decoration:underline;text-underline-offset:4px;padding:6px 0;cursor:pointer}

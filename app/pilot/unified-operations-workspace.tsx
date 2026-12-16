@@ -1,4 +1,6 @@
 'use client';
+import {useInventoryLinks} from './inventory-links';
+import {currentItem} from '@/lib/inventory-links';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {operationRecordStatus} from '@/lib/operation-integrity';
 import {formatPurchaseSpecification,validatePurchaseSpecification} from '@/lib/purchase-specification';
@@ -181,8 +183,11 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
   }
  }catch(e){if(seq===generation.current)setError(friendly(e));}finally{if(seq===generation.current)setLoading(false);}},[kind,store.id,month,integrated,inventoryBackoffice,draftMonth,rangeEnd]);
  useEffect(()=>{const counter=generation;const timer=setTimeout(()=>void load(),0);return()=>{clearTimeout(timer);counter.current++;readController.current?.abort();};},[load,refreshRevision]);
+ const linkControl=useInventoryLinks(inventoryBackoffice?store.id:'',refreshRevision);
+ const linkData=linkControl.data;
  const displayRows=useMemo(()=>{
   if(!inventoryBackoffice)return rows;
+  const bySource=new Map(linkData?.items.filter(currentItem).map(i=>[i.source_row,i]));
   const officialNames=officialNamesByCode(managedItems,store.id);
   const ingredientIds=new Map<string,Set<string>>();
   for(const item of managedItems){
@@ -196,13 +201,16 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
    if(!meta?.row)return row;
    const code=row.values.code;
    const receipt=stockReceiptDisplay(meta.row,code,ingredientIds.get(code),stockReceipts,meta.supplierNames||[row.values.supplier]);
-   const name=receipt.name||officialNames.get(code)||row.values.name;
+   const bound=bySource.get(linkData?.links[meta.row.product_id]?.source??-1);
+   const name=bound?.item_name||receipt.name||officialNames.get(code)||row.values.name;
    return {...row,values:{...row.values,official_name:name,
-    inventory_spec:receipt.spec||row.values.inventory_spec,
+    code:bound?.item_code||'',legacy_code:code,product_spec:meta.catalog?.specification||'',
+    catalog_price:bound?.listed_price!=null?'NT$ '+bound.listed_price+'／'+(bound.purchase_unit||'待補單位'):'',
+    inventory_spec:bound?.specification||receipt.spec||row.values.inventory_spec,
     inventory_category:stockCategory(row.values.category,row.values.zone?.split('、').filter(Boolean),name),
    }};
   });
- },[inventoryBackoffice,rows,managedItems,stockReceipts,store.id]);
+ },[inventoryBackoffice,rows,managedItems,stockReceipts,store.id,linkData]);
  const col=(key:string,label:string,extra:Partial<SheetColumn>={}):SheetColumn=>({key,label,...extra});
  const priceColumns=()=>[col('purchase_price','進價',{type:'number',display:r=>!r.values.purchase_price?'':Number(r.values.purchase_price).toLocaleString('zh-TW',{maximumFractionDigits:4})}),col('price_unit','計價規格',{pricingBasis:true,options:costingUnits,display:r=>[r.values.price_unit||r.values.unit,r.values.purchase_specification?`（${r.values.purchase_specification}）`:''].join('')})];
  const columns:SheetColumn[]=kind==='receipt'?[col('date','日期',{type:'date',required:true}),col('supplier','供應商',{required:true}),col('receipt_categories','貨單分類',{readonly:true}),col('name','品名',{required:true}),col('category','分類',{options:[...PRODUCT_CATEGORIES],select:true}),col('quantity','數量',{type:'number'}),col('unit','單位',{options:costingUnits,select:true,required:true}),col('specification','包裝內容（選填）',{placeholder:'例如 454克'}),col('price','未稅單價',{type:'number'}),col('amount','未稅金額',{readonly:true}),col('note','備註'),col('review_status','核對進度',{readonly:true}),col('finance_status','對帳進度',{readonly:true})]:kind==='inventory'?[
@@ -257,6 +265,7 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
   const [{identities,suppliers},XLSX]=await Promise.all([readInventoryExportData(store.id),import('xlsx')]);
   const lines=selected.map(({id,meta,values}):InventoryExportLine=>{
    const {row,catalog}=(meta as InventoryMeta|undefined)||{};
+   if(row&&inventoryBackoffice&&values.code)return {...row,name:values.official_name||row.name};
    return row??{
     row_key:id,product_id:catalog?.product_id||'',name:values.name,supplier:values.supplier,
     category:values.category,unit:values.unit,current_quantity:null,amount:null,
@@ -265,7 +274,9 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
    };
   });
   const book=XLSX.utils.book_new();
-  appendInventoryWorkbook(XLSX,book,lines,identities,suppliers);
+  if(inventoryBackoffice&&!linkData)throw Error('品號尚未載入，請稍後重試。');
+  const codes=lines.map((line,index)=>({product_id:line.product_id,code:selected[index].values.code||'',count_name:line.name,names:[]}));
+  appendInventoryWorkbook(XLSX,book,lines,inventoryBackoffice?codes:identities,suppliers);
   XLSX.writeFile(book,`${fileName}.xlsx`);
  }
  const valuationDraft=valuationTarget?.row;
@@ -288,7 +299,7 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
  const title={receipt:'進貨明細',inventory:'庫存明細',transfer:'調撥明細',waste:'廢棄明細'}[kind];
  const entryIds=kind==='receipt'?[...new Set(rows.filter(row=>row.state==='LIVE'&&!row.locked&&sheetRowInDateRange(row,dateRange)).map(row=>(row.meta as {batch:string}).batch))]:[];
  const entryIndex=receiptTarget?entryIds.indexOf(receiptTarget.batchId):-1;
- return <>{valuationDraft&&valuationRow&&inventory?.count_date&&<InventoryValuationDialog key={valuationDraft.id} name={valuationDraft.values.name} code={valuationDraft.values.code} supplier={valuationDraft.values.supplier} quantity={Number(valuationDraft.values.quantity)} unit={valuationDraft.values.unit} cutoff={inventory.count_date} staged={!!valuationTarget?.apply} initialChoice={valuationDraft.inventoryValuation} original={valuationDraft.values.name===valuationRow.name&&valuationDraft.values.unit===valuationRow.unit&&valuationRow.unit_price==null?valuationRow.inventory_cost_quote??undefined:undefined} read={readIngredientPrices} save={saveValuation} onClose={()=>setValuationTarget(null)}/>} {priceOriginalId&&<ReceiptOriginalDialog batchId={priceOriginalId} onClose={()=>setPriceOriginalId(null)}/>} {receiptTarget&&<ReceiptReviewWorkbench onRemoved={()=>void load()} key={receiptTarget.batchId} storeId={store.id} batchId={receiptTarget.batchId} initialRowKey={receiptTarget.rowKey} nextId={entryIndex>=0?entryIds[entryIndex+1]||null:null} previousId={entryIds[entryIndex-1]||null} positionLabel={entryIndex>=0?`${entryIndex+1} / ${entryIds.length}`:undefined} onNavigate={batchId=>setReceiptTarget({batchId})} manualEntry onClose={()=>setReceiptTarget(null)} onSaved={()=>void load()}/>}<OperationsSheet openReceiptEditor={kind==='receipt'} receiptSummary={kind==='receipt'?{active:receiptSummary,onChange:setReceiptSummary}:undefined} onAdd={kind==='receipt'?()=>onSpecial('photos'):undefined} addLabel={kind==='receipt'?'貨單建檔':undefined} autoRefresh={kind==='inventory'&&!valuationTarget} reportDate={kind==='inventory'?inventory?.count_date:undefined} nameBadge={kind==='receipt'?r=>{const label=receiptCustodyLabel({handling:r.values.handling,custody_remaining:r.values.custody_remaining,unit:r.values.unit});return label?<small className="receipt-custody-badge" title="此張貨單記載的餘量">{label}</small>:null;}:undefined} inventoryLayout={integrated} inventoryBackoffice={integrated&&inventoryBackoffice} inventoryOpening={integrated?{visible:showInventoryOpening,onChange:setShowInventoryOpening}:undefined} onInventoryPriceSource={setPriceOriginalId} onInventoryValuation={integrated&&inventory?.count_date?(row,apply)=>setValuationTarget({row,apply}):undefined} reportLabel={{receipt:'未稅合計',inventory:inventory?.rows.some(row=>row.quantity_pending||row.current_quantity===null)?'目前小計・尚有未盤品項':inventory?.summary?.missing_prices?'已計價小計':'庫存總金額',transfer:'調撥總金額',waste:'廢棄總金額'}[kind]} reportSummary={kind==='receipt'?visible=>{
+ return <>{valuationDraft&&valuationRow&&inventory?.count_date&&<InventoryValuationDialog key={valuationDraft.id} name={valuationDraft.values.name} code={valuationDraft.values.code} supplier={valuationDraft.values.supplier} quantity={Number(valuationDraft.values.quantity)} unit={valuationDraft.values.unit} cutoff={inventory.count_date} staged={!!valuationTarget?.apply} initialChoice={valuationDraft.inventoryValuation} original={valuationDraft.values.name===valuationRow.name&&valuationDraft.values.unit===valuationRow.unit&&valuationRow.unit_price==null?valuationRow.inventory_cost_quote??undefined:undefined} read={readIngredientPrices} save={saveValuation} onClose={()=>setValuationTarget(null)}/>} {priceOriginalId&&<ReceiptOriginalDialog batchId={priceOriginalId} onClose={()=>setPriceOriginalId(null)}/>} {receiptTarget&&<ReceiptReviewWorkbench onRemoved={()=>void load()} key={receiptTarget.batchId} storeId={store.id} batchId={receiptTarget.batchId} initialRowKey={receiptTarget.rowKey} nextId={entryIndex>=0?entryIds[entryIndex+1]||null:null} previousId={entryIds[entryIndex-1]||null} positionLabel={entryIndex>=0?`${entryIndex+1} / ${entryIds.length}`:undefined} onNavigate={batchId=>setReceiptTarget({batchId})} manualEntry onClose={()=>setReceiptTarget(null)} onSaved={()=>void load()}/>}<OperationsSheet inventoryLinks={inventoryBackoffice?linkControl:undefined} openReceiptEditor={kind==='receipt'} receiptSummary={kind==='receipt'?{active:receiptSummary,onChange:setReceiptSummary}:undefined} onAdd={kind==='receipt'?()=>onSpecial('photos'):undefined} addLabel={kind==='receipt'?'貨單建檔':undefined} autoRefresh={kind==='inventory'&&!valuationTarget} reportDate={kind==='inventory'?inventory?.count_date:undefined} nameBadge={kind==='receipt'?r=>{const label=receiptCustodyLabel({handling:r.values.handling,custody_remaining:r.values.custody_remaining,unit:r.values.unit});return label?<small className="receipt-custody-badge" title="此張貨單記載的餘量">{label}</small>:null;}:undefined} inventoryLayout={integrated} inventoryBackoffice={integrated&&inventoryBackoffice} inventoryOpening={integrated?{visible:showInventoryOpening,onChange:setShowInventoryOpening}:undefined} onInventoryPriceSource={setPriceOriginalId} onInventoryValuation={integrated&&inventory?.count_date?(row,apply)=>setValuationTarget({row,apply}):undefined} reportLabel={{receipt:'未稅合計',inventory:inventory?.rows.some(row=>row.quantity_pending||row.current_quantity===null)?'目前小計・尚有未盤品項':inventory?.summary?.missing_prices?'已計價小計':'庫存總金額',transfer:'調撥總金額',waste:'廢棄總金額'}[kind]} reportSummary={kind==='receipt'?visible=>{
  const ids=new Set(visible.map(r=>(r.meta as {batch?:string})?.batch).filter(Boolean));const selected=[...ids].flatMap(id=>accounts.current.get(id!)?[accounts.current.get(id!)!]:[]);
  const complete=selected.every(a=>a.lines.every(l=>visible.some(r=>r.id===`${a.batch_id}:${l.row_key}`)))&&visible.every(r=>!r.fresh&&JSON.stringify(r.values)==JSON.stringify(rows.find(o=>o.id===r.id)?.values));
  const total=(key:'tax'|'total')=>{const values=selected.map(a=>a[key]).filter((v):v is number=>v!==null);return values.length||!selected.length?'NT$ '+values.reduce((a,b)=>a+b,0).toLocaleString('zh-TW',{maximumFractionDigits:2}):'';};
