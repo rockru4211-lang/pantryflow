@@ -293,3 +293,19 @@ test('ingredient search omits legacy material codes even when names match',()=>{
  assert.doesNotMatch(h.html(),/F006195/);
  assert.ok(h.button('加入海鹽'));
 });
+
+test('store worksheet adds a CP quote inline and allows undo after row deletion',()=>{
+ const h=harness(new Map(),{storeId:'store'});
+ h.props.workspace.can_price=true;h.render();
+ const picker=h.picker('輸入食材或配件關鍵字');
+ picker.choose({name:'海鹽',ingredient_id:'salt',ingredient_code:'CP-0060',unit:'公斤'},
+  {listed_price:80,purchase_unit:'公斤',cost_amount:1000,cost_unit:'g',listed_purchase_date:'2026-12-01'});
+ h.render();
+ assert.match(h.html(),/CP-0060/);
+ h.fill('海鹽用量','17');
+ assert.match(h.html(),/NT\$ 1.36/);
+ h.click('刪除第2列');
+ assert.equal(h.props.document.lines.length,1);
+ h.click('復原');
+ assert.equal(h.props.document.lines[1].ingredient_id,'salt');
+});

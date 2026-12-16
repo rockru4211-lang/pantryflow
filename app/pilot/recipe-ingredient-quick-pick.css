@@ -10,14 +10,5 @@
 .recipe-ingredient-quick-options small { display: block; }
 
 .recipe-material-code { grid-column: 1; grid-row: 1; font-size: 12px; white-space: nowrap; }
-.recipe-workspace .recipe-flow-editor .recipe-head-with-code,
-.recipe-workspace .recipe-flow-editor .recipe-row-with-code {
-  grid-template-columns: 80px minmax(145px,1.5fr) minmax(140px,1fr) minmax(175px,1.2fr) minmax(95px,.7fr) 36px;
-  min-width: 690px;
-}
-.recipe-workspace .recipe-flow-editor .recipe-row-with-code > .recipe-row-name { grid-column: 2; grid-row: 1; }
-.recipe-workspace .recipe-flow-editor .recipe-row-with-code > .recipe-quantity { grid-column: 3; grid-row: 1; }
-.recipe-workspace .recipe-flow-editor .recipe-row-with-code > .recipe-inline-price,
-.recipe-workspace .recipe-flow-editor .recipe-row-with-code > .recipe-unit-price { grid-column: 4; grid-row: 1; }
-.recipe-workspace .recipe-flow-editor .recipe-row-with-code > .recipe-row-cost { grid-column: 5; grid-row: 1; }
-.recipe-workspace .recipe-flow-editor .recipe-formula-scroll { overflow-x: auto; }
+.recipe-ingredient-quick-pick:focus-within { z-index: 15; }
+.recipe-ingredient-quick-options .recipe-tag { font-size: 12px; margin-left: 6px; }
