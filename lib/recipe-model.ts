@@ -225,6 +225,10 @@ export function parseRecipeText(text:string,name:string):RecipeDocument[]{
    if(m)lines.push({id:crypto.randomUUID(),name:m[1].trim(),quantity:m[2].replaceAll(',',''),unit:m[3],...(m[4]?{note:m[4].trim()}: {})});
   }
   if(!heading&&!lines.length)continue;
+  if(heading&&!lines.length){
+   const matching=docs.filter(doc=>doc.kind==='prep'&&doc.lines.length>0&&doc.source_section_name===heading[1].trim());
+   if(matching.length===1){matching[0].notes+='\n\n'+section.trim();continue;}
+  }
   const isDish=heading&&servingNames.length?servingNames.includes(heading[1])&&heading[1]!==nestedServing:!yieldMatch||(headings.length===1&&section.includes('|'));
   docs.push({name:isDish&&single&&servingNames.length===1&&!nestedServing?name:heading?heading[1].trim():name,kind:isDish?'dish':'prep',yield:yieldMatch?yieldMatch[1].replaceAll(',',''):single?'1':'',unit:yieldMatch?yieldMatch[2]:'份',lines,notes:section.trim(),source_name:name,source_section_name:heading?.[1].trim(),source_section_order:sourceOrder,source_section_index:heading?sourceOrder.indexOf(heading[1]):undefined,...(portion?{portion_quantity:portion[1].replaceAll(',',''),portion_unit:portion[2]}:{})});
  }
