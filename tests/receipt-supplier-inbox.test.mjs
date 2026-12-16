@@ -52,13 +52,16 @@ const ast=ts.createSourceFile('inbox.tsx',source,ts.ScriptTarget.Latest,true,ts.
 const component=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='ReceiptSupplierInbox');
 const scope={WorkMonthPicker:"WorkMonthPicker",...categories,receiptDocumentTypes,editableReceiptDate:v=>v||'',React,exports:{},...React,...inbox,taipeiMonth:()=> '2026-09',Search:()=>null,Download:()=>null,useOperation:()=>({busy:false,error:'',setError(){},run(){}})};
 runInNewContext(ts.transpileModule(component.getText(ast),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText,scope);
-const render=(props={})=>renderToStaticMarkup(React.createElement(scope.exports.default,{rows:[row('1'),{...row('2'),raw_supplier_name:'太永行銷有限公司'},row('3','元寶','yuanbao')],loading:false,error:'',busy:false,onRefresh(){},onOpen(){},onDetails(){},onDownload(){},onUpload(){},onRetry(){},...props}));
+const render=(props={})=>renderToStaticMarkup(React.createElement(scope.exports.default,{rows:[row('1'),{...row('2'),raw_supplier_name:'太永行銷有限公司'},row('3','元寶','yuanbao')],loading:false,error:'',busy:false,onRefresh(){},onOpen(){},onDetails(){},onDownload(){},onUpload(){},...props}));
 test('archive contains original receipts, view and download only',()=>{
  const html=render();assert.match(html,/共 3 張貨單/);assert.equal((html.match(/>查看原單</g)||[]).length,3);assert.equal((html.match(/aria-label="下載/g)||[]).length,3);
  for(const unwanted of ['查看明細','辨識狀態','<img','儲存名稱對應','全部狀態','重複貨單','解除排除','比對貨單'])assert.ok(!html.includes(unwanted),unwanted);
 });
-test('archive failure does not expose stale rows and OCR failure is a compact exception',()=>{
- assert.match(render({rows:[{...row('1'),state:'OCR_FAILED'}]}),/辨識未完成/);
+test('archive failure does not expose stale rows and legacy OCR failures remain accessible without retry prompts',()=>{
+ const archived=render({rows:[{...row('1'),state:'OCR_FAILED'}]});
+ assert.match(archived,/查看原單/);
+ assert.match(archived,/下載/);
+ assert.doesNotMatch(archived,/辨識|重試/);
  const html=render({error:'無法讀取'});assert.match(html,/無法讀取/);assert.doesNotMatch(html,/大永行銷有限公司/);
 });
 

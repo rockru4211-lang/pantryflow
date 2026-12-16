@@ -16,7 +16,7 @@ import ReceiptReviewWorkbench from "./receipt-review-workbench";
 import "./receipt-detail-list.css";
 import {receiptFinanceSent,receiptMissingPrices,receiptReceiveError,reviewDraft} from '@/lib/receipt-review';
 import ReceiptSupplierInbox from "./receipt-supplier-inbox";
-import {inboxRecognitionLabel,inboxWaitingNotice,type ReceiptInboxRow,type ReceiptEntryProgress} from "@/lib/receipt-supplier-inbox";
+import {type ReceiptInboxRow,type ReceiptEntryProgress} from "@/lib/receipt-supplier-inbox";
 import {supplierNameKey} from "@/lib/supplier-prices";
 import {receiptRead,receiptReadError,receiptReadRows} from "@/lib/receipt-read";
 import {RememberPosition} from "./workspace-memory";
@@ -139,19 +139,9 @@ const receiptLineState=(row:LedgerRow)=>{
   return issues.length?{label:'待核對',tone:'needs',issues}:{label:'未確認',tone:'pending',issues};
 };
 const statusName = (b: Batch) =>
-  b.status === "COMPLETED"
-    ? "已確認收貨"
-    : b.review_saved
-      ? "已確認收貨"
-      : b.job_status === "FAILED"
-        ? "辨識未完成"
-        : b.job_status === "QUEUED"
-          ? "排隊中"
-          : b.job_status === "RUNNING"
-          ? "辨識中"
-          : b.ocr_status === "SUCCEEDED"
-            ? "待核對"
-            : "上傳未完成";
+  b.status === "COMPLETED" || b.review_saved ? "已確認收貨"
+    : b.ocr_status === "SUCCEEDED" ? "待核對"
+    : b.job_status ? "待建檔" : "上傳未完成";
 
 function ReceivingWorkspace({
   externalTabs=false,
@@ -608,24 +598,6 @@ function ReceivingWorkspace({
   const pendingLedger=liveLedger.filter(row=>row.status!=="COMPLETE");
   const completedLedger=liveLedger.filter(row=>row.status==="COMPLETE");
   const needsMappingLedger=liveLedger.filter(row=>row.status==="NEEDS_MAPPING");
-  const failedInbox=inbox.filter(row=>recordState(row.batch_id)==='LIVE'&&row.state==='OCR_FAILED'&&row.stored_page_count===row.page_count);
-  async function retryFailedInbox(){
-    if(!failedInbox.length||busy)return;
-    await act(async()=>{
-      let queued=0,failed=0;
-      for(let i=0;i<failedInbox.length;i+=10){
-        const batchIds=failedInbox.slice(i,i+10).map(row=>row.batch_id);
-        const result=await supabase.functions.invoke("enqueue-receipt-ocr",{body:{batchIds}});
-        if(result.error){failed+=batchIds.length;continue;}
-        const rows=(result.data?.results||[]) as {queued:boolean}[];
-        queued+=rows.filter(row=>row.queued).length;
-        failed+=rows.filter(row=>!row.queued).length;
-      }
-      await refresh();
-      if(failed) setMessage("已重新排入 "+queued+" 張；另有 "+failed+" 張未能重新排入，請稍後再試。");
-      else setMessage("已重新排入 "+queued+" 張失敗貨單，系統會在背景重新辨識。");
-    });
-  }
   const selectedLedgerRows=ledgerError?[]:selectedReceiptLedgerRows(ledger,visibleLedger,selectedLedgerBatchIds);
   const selectedLedgerReceipts=new Set(selectedLedgerRows.map(row=>row.batch_id)).size;
   const selectedHiddenRows=selectedLedgerRows.filter(row=>!visibleLedger.includes(row)).length;
@@ -743,7 +715,7 @@ function ReceivingWorkspace({
             )}
           </div>
           <details>
-            <summary>規格與辨識明細</summary>
+            <summary>規格與品項明細</summary>
             {fields
               .filter(
                 (f) =>
@@ -787,7 +759,7 @@ function ReceivingWorkspace({
       <ReceiptUploadDuplicates duplicates={duplicateUploads} onOpen={id=>{setDownloadOriginal(false);setOriginalId(id);}} onDismiss={()=>setDuplicateUploads([])}/>
       {(chain||fieldRole)&&detail&&["status","review","published"].includes(page)&&!(page==="review"&&!fieldRole)&&deliverySummary}
       {deliveryOpen&&detail&&<ReceiptDeliveryEditor key={detail.batch.id} storeId={storeId} userId={userId} batchId={detail.batch.id} delivery={detail.batch.delivery} names={rows.map(row=>String(value('product',row)||'')).filter(Boolean)} onClose={saved=>{setDeliveryOpen(false);if(saved){setDetail(current=>current?{...current,batch:{...current.batch,delivery:saved}}:current);setBatches(current=>current.map(b=>b.id===batchId?{...b,delivery:saved}:b));void act(refresh);}}}/>}
-      {detail?.run?.model==='預設示範資料'&&['status','review','published'].includes(page)&&<p className="shell-note">體驗版以預設品項示範核對與儲存，不辨識照片內容；照片只留在此裝置。</p>}
+      {detail?.run?.model==='預設示範資料'&&['status','review','published'].includes(page)&&<p className="shell-note">體驗版以預設品項示範核對與儲存；照片只留在此裝置。</p>}
       {!fieldRole && !chain && detail && page==='review' && <>
         <ReceiptPhotoTasks storeId={storeId} batchId={detail.batch.id} readOnly/>
         {detail.review_allowed && detail.documents.length > 0 && <RequestReceiptPhoto key={detail.batch.id} storeId={storeId} documents={detail.documents} onChanged={()=>void act(refresh)}/>}
@@ -825,7 +797,7 @@ function ReceivingWorkspace({
             <ReceiptLedgerTable onEditBatch={!chain?(batchId,rowKey)=>setAccountEdit({batchId,rowKey}):undefined} editSignal={sheetEditSignal} storeId={storeId} userId={userId} rows={visibleLedger} allRows={ledger} busy={busy||loading} recordView={activeRecordView} onEditing={ledgerEditing} onSaved={async()=>{await refresh();}} onSource={row=>openEntry(row.batch_id)} onConfirm={row=>void confirmReceiptBatch(row)} onFlag={(id,state)=>void changeRecordState(id,state)}/>
             <p className="receipt-detail-summary">{ledgerSummaryUnavailable?(ledgerError?'進貨資料暫時無法讀取':'進貨資料讀取中…'):`未稅合計 ${ledgerSummary.amount===null?'待核對':'NT$ '+ledgerSummary.amount.toLocaleString('zh-TW')}`}</p>
             {!visibleLedger.length&&<p className="shell-note">{ledgerError?"進貨明細彙總未能讀取。":loading?"正在讀取…":"目前沒有符合條件的進貨資料。"}</p>}
-            {!!unlistedBatches.length&&<p className="shell-note">另有 {unlistedBatches.length} 張貨單仍在收件／辨識階段，請到「貨單管理」處理。</p>}
+            {!!unlistedBatches.length&&<p className="shell-note">另有 {unlistedBatches.length} 張貨單等待建檔，請到「貨單管理」處理。</p>}
             </ReceiptAccounting>
           </div>}
         </>
@@ -856,7 +828,7 @@ function ReceivingWorkspace({
       {page === "inbox" && !fieldRole && <ReceiptSupplierInbox key={storeId}
         progress={entryProgress} progressError={entryProgressError} rows={inboxError?[]:inbox.filter(row=>recordState(row.batch_id)==='LIVE')}
         loading={loading||refreshing} error={inboxError} busy={busy}
-        onRefresh={refresh} onDownload={row=>{setDownloadOriginal(true);setOriginalId(row.batch_id);}} onOpen={row=>{setDownloadOriginal(false);setOriginalId(row.batch_id);}} onDetails={(row,queue)=>openEntry(row.batch_id,queue)} onUpload={()=>setPage('upload')} onRetry={()=>void retryFailedInbox()}/>}
+        onRefresh={refresh} onDownload={row=>{setDownloadOriginal(true);setOriginalId(row.batch_id);}} onOpen={row=>{setDownloadOriginal(false);setOriginalId(row.batch_id);}} onDetails={(row,queue)=>openEntry(row.batch_id,queue)} onUpload={()=>setPage('upload')}/>}
       {page === "direct" && !fieldRole && (
         <>
           {intro("新增進貨明細","供應商貨單直接送到辦公室時，由行政直接建立；完成後會進入同一份進貨明細。")}
@@ -969,8 +941,7 @@ function ReceivingWorkspace({
           </div>
           </details>}
           <p className="shell-note">
-            {photos.length} / 10 張・原圖完整保留；OCR
-            照片已上傳，可由後勤建檔。
+            {photos.length} / 10 張・原圖完整保留，上傳後可由後勤建檔。
           </p>
           {photos.length>0&&<p role="status">將建立 {same?1:photos.length} 張貨單</p>}
           {action("確認上傳", () => void upload(), false, !photos.length)}
@@ -993,29 +964,7 @@ function ReceivingWorkspace({
                     <small>{displayTime(detail.batch.uploaded_at)}</small>
                   </span>
                 </div>
-                <div className="current">
-                  <i />
-                  <span>
-                    <strong>
-                      {detail.run?.provider === "manual" ? "等待後勤建檔" : detail.run?.status === "SUCCEEDED"
-                        ? "辨識已完成"
-                        : detail.job?.status === "FAILED"
-                          ? "辨識未完成，原圖已保留"
-                          : !detail.job
-                            ? "請完成原圖上傳"
-                            : inboxRecognitionLabel({state:'PROCESSING',job_status:detail.job.status,run_status:detail.run?.status||null,ocr_wait_reason:detail.job.ocr_wait_reason})}
-                    </strong>
-                    <small>
-                      {detail.run?.status === "SUCCEEDED"
-                        ? `${rows.length} 筆品項`
-                        : !detail.job
-                          ? "重新選取相同貨單即可繼續上傳。"
-                          : detail.job.status === "FAILED"
-                            ? "可稍後重試，原圖與貨單已保存。"
-                            : inboxWaitingNotice([{job_status:detail.job.status,ocr_wait_reason:detail.job.ocr_wait_reason,retry_at:detail.job.retry_at}])||"可以返回今日工作，背景會接續處理。"}
-                    </small>
-                  </span>
-                </div>
+                {!detail.job && <p className="shell-note">重新選取相同貨單即可繼續上傳。</p>}
                 <div className={detail.receipt || detail.review?.complete ? "done" : ""}>
                   <i />
                   <span>
@@ -1046,26 +995,6 @@ function ReceivingWorkspace({
                   {pictures}
                 </details>
               )}
-              {detail.job?.status === "FAILED" &&
-                action(
-                  "重試辨識",
-                  () =>
-                    void act(async () => {
-                      const r = await supabase.functions.invoke(
-                        "enqueue-receipt-ocr",
-                        { body: { batchId } },
-                      );
-                      if (
-                        r.error ||
-                        r.data?.results?.some(
-                          (x: { queued: boolean }) => !x.queued,
-                        )
-                      )
-                        throw r.error || new Error("QUEUE_FAILED");
-                      await refresh();
-                    }),
-                  true,
-                )}
               {detail.run?.status === "SUCCEEDED" && detail.run.provider!=="manual" && (fieldRole ? <section className="shell-card completion-card"><Check className="ui-icon"/><h2>貨單已建檔</h2><strong>{displayReceiptValue(value('supplier_name','document'))}</strong><p>{rows.length} 項進貨資料已保存。請繼續理貨；若發現少貨、多貨、未收到、效期過短或品項錯誤，再從首頁進入「進貨異常回報」。</p></section> : readLines)}
               {!fieldRole&&detail.review_allowed&&action("建檔／核對",()=>openEntry(batchId))}{fieldRole&&canReview&&action("核對收貨",()=>setPage("review"))}
               {action(fieldRole?'返回首頁':initialBatchId?returnLabel:batchSource==='company-tasks'?'返回 ERP 待完成':'返回進貨', fieldRole?onBack:()=>void back(), true)}
@@ -1088,7 +1017,7 @@ function ReceivingWorkspace({
             onRefresh={refresh} onComplete={saveReview}
           />}
           {!fieldRole&&<details className="receipt-delivery-more"><summary>到貨、異常與上傳紀錄{pendingDeliveryIssues(detail.batch.delivery)?`・${pendingDeliveryIssues(detail.batch.delivery)} 項待處理`:""}</summary>{deliverySummary}</details>}
-          <details><summary>{fieldRole?'原始照片與完整辨識資料':'完整辨識資料'}</summary>{fieldRole&&pictures}<ReceiptReviewFields fields={fields} renderField={f=><div key={f.id}><small>{fieldNames[f.field_name]}</small><strong>{displayReceiptValue(f.value)}</strong></div>}/></details>
+          <details><summary>{fieldRole?'原始照片與完整貨單資料':'完整貨單資料'}</summary>{fieldRole&&pictures}<ReceiptReviewFields fields={fields} renderField={f=><div key={f.id}><small>{fieldNames[f.field_name]}</small><strong>{displayReceiptValue(f.value)}</strong></div>}/></details>
           {canReview&&<button type="button" className="text-button context-expiry-entry" disabled={busy} onClick={()=>setExpiryOpen(true)}>加入效期提醒</button>}
           {expiryOpen&&<ContextExpiryForm storeId={storeId} contextType="RECEIPT" contextId={batchId} onClose={saved=>{setExpiryOpen(false);if(saved)setMessage('效期提醒已儲存。');}}/>}
           {fieldRole&&card&&detail.run&&<ReceiptCardEditor key={card} storeId={storeId} userId={userId} organizationId={organizationId} batchId={batchId} runId={detail.run.id} row={card} fields={fields} mapping={detail.mappings.find(m=>m.row_key===card)} chain={chain} onClose={saved=>{setCard(undefined);if(saved)void act(refresh);}}/>}
