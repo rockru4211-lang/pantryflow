@@ -65,3 +65,4 @@
 .market-detail summary{cursor:pointer;display:list-item;margin-top:10px;width:fit-content;margin-left:auto;border:1px solid #ac9180;padding:8px 12px;border-radius:7px;font-weight:600;background:white}
 .market-detail details table{margin-top:10px}
 @media(max-width:1050px){.market-pair{grid-template-columns:minmax(0,1fr)}.market-pair>div+div{border:0;padding:0}.market-detail{max-width:75vw}.market-options label{grid-template-columns:1fr 110px}.market-options small{display:none}}
+.cp-changes :is(.market-toolbar,.market-settings .cp-filters)>.shell-secondary{flex:0 0 auto;width:auto;min-height:39px;margin:0;padding:0 14px;border-radius:8px;font-size:14px}
