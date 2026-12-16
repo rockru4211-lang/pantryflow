@@ -604,7 +604,7 @@ test('back-office inventory keeps original purchase and pending conversion out o
   {key:'amount',label:'庫存金額',readonly:true}, {key:'note',label:'備註'},
  ];
  const inventoryRow=(id,values)=>({...row(id),values:{...row(id).values,...values}});
- const priced=inventoryRow('priced',{code:'A-001',name:'內場起司',official_name:'貨單起司 250g',supplier:'甲商',category:'食材',unit:'罐',inventory_spec:'250g/罐',price:'450',amount:'900',price_source:'盤點保存單價',note:'原備註'});
+ const priced=inventoryRow('priced',{code:'A-001',name:'內場起司',official_name:'貨單起司 250g',supplier:'甲商',category:'食材',unit:'罐',inventory_spec:'250g/罐',price:'450',amount:'900',catalog_date:'2026-01-14',price_source:'盤點保存單價 · 2026-01-14',note:'原備註'});
  const pending=inventoryRow('pending',{code:'A-010',name:'內場紅酒',official_name:'甲牌紅酒 4L',supplier:'甲商',inventory_category:'酒水・料理用',unit:'盒',price:'',amount:'999',price_pending:'conversion',original_purchase:'NT$ 800／桶'});
  const zero=inventoryRow('zero',{code:'A-003',name:'零庫存',supplier:'乙商',category:'食材',unit:'瓶',quantity:'0',price:'0',amount:'0'});
  const h=harness({scope:'inventory-store',rows:[priced,pending,zero],columns:inventoryColumns});
@@ -625,6 +625,7 @@ test('back-office inventory keeps original purchase and pending conversion out o
  details().props.onClick();
  assert.equal(details().props['aria-expanded'],true);
  assert.match(h.text(),/原備註/);
+ assert.match(h.text(),/盤點保存單價 · 2026-01-14/);
  assert.equal(nodes(h.render()).find(n=>n.type==='tr'&&n.props.className==='sheet-inline-details').props.children.props.colSpan,6);
  details().props.onClick();
  assert.equal(details().props['aria-expanded'],false);

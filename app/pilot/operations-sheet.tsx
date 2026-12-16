@@ -243,8 +243,7 @@ export default function OperationsSheet(p:SheetProps){
    </>:'—';
    if(col.key==='purchase_price'){
     const conversion=pendingConversion(row);
-    if(price?.trim()&&!conversion)return <>{Number(price).toLocaleString('zh-TW',{maximumFractionDigits:8})}
-     {row.values.catalog_date&&<small className="inventory-original-price">{row.values.catalog_date} 進價</small>}</>;
+    if(price?.trim()&&!conversion)return Number(price).toLocaleString('zh-TW',{maximumFractionDigits:8});
     if(row.values.code&&!row.locked&&p.inventoryLinks?.pending)return '讀取進價中…';
     const status=conversion?(row.values.catalog_basis?'待換算':'單位待核'):'待補價';
     const purchase=original_purchase||price_source?.split(' · 原進價 ')[1];
