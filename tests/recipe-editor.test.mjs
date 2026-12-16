@@ -229,7 +229,7 @@ test('total stays full-recipe for multiple yields and component tabs use locked 
  h.props.document=doc;h.props.workspace.recipes=[parent,child];h.render();
  const before=JSON.stringify(h.props.workspace.recipes);
  assert.match(h.html(),/recipe-heading-cost"><small>總成本<\/small><strong>NT\$ 12.00/);
- assert.match(h.html(),/P000007<\/small><small>本食譜使用 NT\$ 12.00/);
+ assert.match(h.html(),/P000007<\/small>.*本菜用量 10 克.*使用成本 NT\$ 12.00/);
  assert.doesNotMatch(h.html(),/class="recipe-footer"[\s\S]*NT\$/);
  h.click('醬汁');assert.equal(JSON.stringify(h.props.workspace.recipes),before);
 });
@@ -297,14 +297,16 @@ test('ingredient search omits legacy material codes even when names match',()=>{
 test('store worksheet adds a CP quote inline and allows undo after row deletion',()=>{
  const h=harness(new Map(),{storeId:'store'});
  h.props.workspace.can_price=true;h.render();
+ const originalLine=JSON.stringify(h.props.document.lines[0]);
  const picker=h.picker('輸入食材或配件關鍵字');
  picker.choose({name:'海鹽',ingredient_id:'salt',ingredient_code:'CP-0060',unit:'公斤'},
   {listed_price:80,purchase_unit:'公斤',cost_amount:1000,cost_unit:'g',listed_purchase_date:'2026-12-01'});
  h.render();
  assert.match(h.html(),/CP-0060/);
  h.fill('海鹽用量','17');
+ assert.equal(JSON.stringify(h.props.document.lines[0]),originalLine);
  assert.match(h.html(),/NT\$ 1.36/);
- h.click('刪除第2列');
+ h.nodes(n=>n.props.line?.ingredient_id==='salt'&&n.props.onRemove)[0].props.onRemove();h.render();
  assert.equal(h.props.document.lines.length,1);
  h.click('復原');
  assert.equal(h.props.document.lines[1].ingredient_id,'salt');
