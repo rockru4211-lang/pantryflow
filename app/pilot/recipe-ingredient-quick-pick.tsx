@@ -17,32 +17,41 @@ export default function RecipeIngredientQuickPick({storeId,label,name,code,optio
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const request=useRef<{name:string;id:string}|null>(null);
  const term=recipeIngredientNameKey(query||'');
- const [catalog,setCatalog]=useState<Row[]>([]);
- const [catalogReady,setCatalogReady]=useState(false);
+ const [catalog,setCatalog]=useState<{storeId:string;rows:Row[]}>();
+ const [catalogError,setCatalogError]=useState(false);
+ const [retry,setRetry]=useState(0);
  const [selection,setSelection]=useState<Selection>();
  const opened=query!==null;
+ const activeCatalog=catalog?.storeId===storeId?catalog:undefined;
+ const rows=activeCatalog?.rows??[];
  useEffect(()=>{
-  if(!storeId||!opened)return;
+  if(!storeId||!opened||activeCatalog)return;
   const controller=new AbortController();
-  void supabase.rpc('get_purchase_catalog_baseline' as never,{p_store_id:storeId} as never).abortSignal(controller.signal).then(({data})=>{
-   if(!controller.signal.aborted&&Array.isArray(data)){setCatalog(data as Row[]);setCatalogReady(true);}
-  });
+  void supabase.rpc('get_purchase_catalog_baseline' as never,{p_store_id:storeId} as never)
+   .abortSignal(AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])).then(({data,error})=>{
+    if(controller.signal.aborted)return;
+    if(error||!Array.isArray(data)){setCatalogError(true);return;}
+    setCatalog({storeId,rows:data as Row[]});
+   },()=>{if(!controller.signal.aborted)setCatalogError(true);});
   return ()=>controller.abort();
- },[storeId,opened]);
- const mapped=(option:RecipeIngredientOption)=>catalog.find(row=>option.ingredient_code&&[row.item_code,row.legacy_item_code].includes(option.ingredient_code));
- const linkedChoices=query===null?[]:options.flatMap(item=>{
-  const row=mapped(item);
-  if(row?.archived||!row&&catalog.some(r=>item.ingredient_code&&aliases(r).includes(item.ingredient_code)))return [];
-  const officialCode=row?.item_code||item.ingredient_code;
-  if(storeId&&!/^CP-\d+$/.test(officialCode||''))return [];
-  return row?[{...item,name:titleOf(row),aliases:[...(item.aliases||[]),...aliases(row),item.name],ingredient_code:officialCode}]:[item];
+ },[storeId,opened,activeCatalog,retry]);
+ const optionByCode=new Map(options.map(item=>[item.ingredient_code,item]));
+ const rowByCode=new Map<string,Row>();
+ const choices:RecipeIngredientOption[]=!storeId?options:rows.flatMap(row=>{
+  const code=row.item_code;
+  if(row.archived||!code||!/^CP-\d+$/.test(code)||rowByCode.has(code))return [];
+  rowByCode.set(code,row);
+  const linked=optionByCode.get(code);
+  return [{
+   ...linked,key:linked?.ingredient_id?linked.key:`catalog:${row.source_row}`,
+   name:titleOf(row),ingredient_code:code,unit:row.purchase_unit||linked?.unit||'',
+   pending:row.listed_price==null,
+   aliases:[row.item_name,row.store_alias||'',row.specification,...aliases(row),...(linked?.aliases||[])],
+  }];
  });
- const choices:RecipeIngredientOption[]=[...linkedChoices,...(query===null?[]:catalog.flatMap(row=>{
-  if(row.archived||!/^CP-\d+$/.test(row.item_code||'')||linkedChoices.some(item=>item.ingredient_code===row.item_code))return [];
-  return [{key:`catalog:${row.source_row}`,name:titleOf(row),ingredient_code:row.item_code||undefined,unit:row.purchase_unit,pending:true,aliases:aliases(row)}];
- }))];
  const results=choices.filter(item=>[item.name,item.ingredient_code||'',...(item.aliases||[])].some(value=>recipeIngredientNameKey(value).includes(term))).slice(0,20);
- const canCreate=!!create&&(!storeId||catalogReady)&&!!term&&!choices.some(item=>[item.name,...(item.aliases||[])].some(value=>recipeIngredientNameKey(value)===term));
+ const canCreate=!!create&&(!storeId||!!activeCatalog)&&!!term&&results.length===0;
+ const mapped=(item:RecipeIngredientOption)=>rowByCode.get(item.ingredient_code||'');
  function select(option:RecipeIngredientOption){choose(option);setQuery(null);setError('');}
  async function pick(option:RecipeIngredientOption){
   if(busy||disabled)return;
@@ -65,7 +74,12 @@ export default function RecipeIngredientQuickPick({storeId,label,name,code,optio
   if(request.current?.name!==next)request.current={name:next,id:crypto.randomUUID()};
   setBusy(true);setError('');
   try{select(await create(next,request.current.id));}
-  catch(e){setError(e instanceof Error?e.message:'新增未確認，請重試。');}
+  catch(e){
+   setError(e instanceof Error?e.message:'新增未確認，請重試。');
+   setCatalogError(false);
+   setCatalog(undefined);
+   setRetry(value=>value+1);
+  }
   finally{setBusy(false);}
  }
  return <div className="recipe-ingredient-quick-pick" onBlur={event=>{if(!busy&&!event.currentTarget.contains(event.relatedTarget))setQuery(null);}}>
@@ -74,11 +88,24 @@ export default function RecipeIngredientQuickPick({storeId,label,name,code,optio
    onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Escape'){event.stopPropagation();setQuery(null);}if(event.key==='Enter'&&results.length===1){event.preventDefault();void pick(results[0]);}}}/>
   {code&&<small>品號 {code}</small>}
   {query!==null&&<div className="recipe-ingredient-quick-options">
-   {results.map(item=>{const row=mapped(item);return <div className="catalog-option" key={item.key}><button type="button" key={item.key} disabled={busy} onClick={()=>void pick(item)}><strong>{item.name}</strong><small>品號 {item.ingredient_code}{item.price? ` · NT$ ${(item.price.cost_price??item.price.price).toLocaleString('zh-TW',{maximumFractionDigits:6})}／${item.price.unit}`:' · 待進價'}</small></button>{row?.can_manage&&!disabled&&<CatalogMenu row={row} open={setSelection}/>}</div>})}
+   {results.map(item=>{
+    const row=mapped(item);
+    const amount=row?row.listed_price:item.price?.cost_price??item.price?.price;
+    const unit=row?row.purchase_unit:item.price?.unit;
+    return <div className="catalog-option" key={item.key}>
+     <button type="button" disabled={busy} onClick={()=>void pick(item)}>
+      <strong>{item.name}</strong><small>品號 {item.ingredient_code}{amount==null?' · 待進價':` · NT$ ${amount.toLocaleString('zh-TW',{maximumFractionDigits:6})}${unit?`／${unit}`:''}`}</small>
+     </button>
+     {row?.can_manage&&!disabled&&<CatalogMenu row={row} open={setSelection}/>}
+    </div>;
+   })}
    {canCreate&&<button type="button" disabled={busy} onClick={()=>void add()}>{busy?'建立中…':`＋ 新增「${query.trim()}」`}</button>}
-   {!results.length&&!canCreate&&<small>找不到有品號的品項</small>}
+   {storeId&&!activeCatalog&&(catalogError?
+    <button type="button" onClick={()=>{setCatalogError(false);setRetry(value=>value+1);}}>價格表讀取失敗，重新載入</button>:
+    <small role="status">正在讀取食材價格表…</small>)}
+   {(!storeId||activeCatalog)&&!results.length&&!canCreate&&<small>找不到有品號的品項</small>}
    {error&&<small role="alert">{error}</small>}
   </div>}
-  {selection&&storeId&&<CatalogDialog selection={selection} rows={catalog} storeId={storeId} close={()=>setSelection(undefined)} updated={setCatalog}/>}
+  {selection&&storeId&&<CatalogDialog selection={selection} rows={rows} storeId={storeId} close={()=>setSelection(undefined)} updated={next=>setCatalog({storeId,rows:next})}/>}
  </div>;
 }
