@@ -7,7 +7,7 @@ import {supplierCategory} from './supplier-categories.ts';
 import {supplierNameIndex,supplierNameKey,type SupplierNameEntry} from './supplier-prices.ts';
 
 export type InventoryExportLine=Pick<InventoryRow,'row_key'|'product_id'|'name'|'supplier'|'category'|
- 'unit'|'current_quantity'|'unit_price'|'amount'|'price_purchase'|'review_note'>;
+ 'unit'|'current_quantity'|'unit_price'|'amount'|'price_purchase'|'review_note'>&{catalogStatus?:string};
 
 const headers=['食材編碼','品名','實盤數量','單位','進價（元）','計價單位','庫存金額（元）','核對狀態','資料編號','原匯出進價','原匯出計價單位','包裝規格'];
 const missingSupplier='供應商待確認';
@@ -79,7 +79,7 @@ export function appendInventoryWorkbook(XLSX:typeof Excel,book:Excel.WorkBook,li
     const amount=numberOrBlank(line.amount);
     const status=[!code&&category!=='耗材'?'待對碼':'',!line.supplier?.trim()?'待確認供應商':'',
      (names.get(supplierNameKey(line.supplier||''))?.size??0)>1?'待核對供應商名稱':'',
-     line.current_quantity===null?'未盤':amount===null?(price===null?'待補價':line.price_purchase?'待換算':'待核對計價'):''].filter(Boolean);
+     line.catalogStatus||(line.current_quantity===null?'未盤':amount===null?(price===null?'待補價':line.price_purchase?'待換算':'待核對計價'):'')].filter(Boolean);
     rows.push([code||null,line.name,line.current_quantity,line.unit,price,unit,amount,status.join('、')||null,line.row_key,price,unit,specification]);
     if(amount!==null){cents+=Math.round(amount*100);hasAmount=true;}
    }

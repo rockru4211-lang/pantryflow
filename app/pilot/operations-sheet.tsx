@@ -6,7 +6,7 @@ import {usesPackageSpecification,formatPurchaseSpecification} from '@/lib/purcha
 import {Fragment,useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {exportRows} from './reports-workspace';
 import {groupedInventoryImport} from '@/lib/inventory-workbook';
-import {measureUnit,measureOptions,sheetRowInDateRange,sortReceiptSheetRows,summarizeReceiptSheetRows,sortInventorySheetRows,type ReceiptSheetSortKey,sheetFingerprint,sheetImports,sheetNumber,changeSheetValues,changeReceiptSheetValues,sheetPage,type SheetColumn,type SheetRow,type SheetValues} from '@/lib/operations-sheet';
+import {moneyAmount,measureUnit,measureOptions,sheetRowInDateRange,sortReceiptSheetRows,summarizeReceiptSheetRows,sortInventorySheetRows,type ReceiptSheetSortKey,sheetFingerprint,sheetImports,sheetNumber,changeSheetValues,changeReceiptSheetValues,sheetPage,type SheetColumn,type SheetRow,type SheetValues} from '@/lib/operations-sheet';
 import {receiptCategoryOptions} from '@/lib/receipt-categories';
 import {receiptHandling,receiptHandlingLabels} from '@/lib/receipt-review';
 import {workspaceStorage} from '@/lib/workspace-storage';
@@ -83,7 +83,15 @@ export default function OperationsSheet(p:SheetProps){
  useEffect(()=>{registerLeave?.(guard);const before=(e:BeforeUnloadEvent)=>{if(lock.current||draftRef.current.length){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',before);return()=>{registerLeave?.(null);window.removeEventListener('beforeunload',before);};},[registerLeave,guard]);
  const currentIds=new Set(p.rows.map(r=>r.id));
  const dirtyIds=new Set(dirty.map(r=>r.id));
- const base=[...Object.values(drafts).filter(r=>r.fresh||!currentIds.has(r.id)).map(r=>r.fresh?r:{...r,locked:true}),...p.rows.map(r=>{const draft=drafts[r.id];return draft&&r.id!==dialogRow?.id?{...draft,locked:r.locked,state:r.state,values:p.inventoryLayout?{...draft.values,code:r.values.code,catalog_price:r.values.catalog_price,opening:r.values.opening,original_purchase:r.values.original_purchase,supplier:r.values.supplier,supplier_search:r.values.supplier_search,official_name:r.values.official_name,count_alias:r.values.count_alias,inventory_spec:r.values.inventory_spec,inventory_category:r.values.inventory_category}:draft.values}:r;})];
+ function refreshLinkedDraft(draft:SheetRow,current:SheetRow){
+  const d=draft.values,v=current.values;
+  if(draft.inventoryValuation||d.unit!==v.unit||d.name!==v.name||
+    (!d.catalog_basis&&(!v.catalog_basis||d.price?.trim()||d.purchase_price?.trim()||d.price_source==='手動輸入')))return d;
+  return {...d,catalog_basis:v.catalog_basis||'',catalog_date:v.catalog_date||'',price:v.price,
+   purchase_price:v.purchase_price,price_unit:v.price_unit,price_pending:v.price_pending,
+   price_source:v.price_source,price_batch_id:v.price_batch_id,amount:moneyAmount(d.quantity,v.price)};
+ }
+ const base=[...Object.values(drafts).filter(r=>r.fresh||!currentIds.has(r.id)).map(r=>r.fresh?r:{...r,locked:true}),...p.rows.map(r=>{const draft=drafts[r.id];return draft&&r.id!==dialogRow?.id?{...draft,locked:r.locked,state:r.state,values:p.inventoryLayout?{...refreshLinkedDraft(draft,r),code:r.values.code,catalog_price:r.values.catalog_price,opening:r.values.opening,original_purchase:r.values.original_purchase,supplier:r.values.supplier,supplier_search:r.values.supplier_search,official_name:r.values.official_name,count_alias:r.values.count_alias,inventory_spec:r.values.inventory_spec,inventory_category:r.values.inventory_category}:draft.values}:r;})];
  const zoneMatch=(r:SheetRow)=>!zone||r.values.zone?.split('、').includes(zone);
  const isMissing=(r:SheetRow)=>r.values.amount==null||r.values.amount.trim()===''||desktopInventoryReading&&!!pendingConversion(r);
  const searchable=(r:SheetRow)=>{
@@ -135,6 +143,10 @@ export default function OperationsSheet(p:SheetProps){
   const resetPrice=['name','unit','date','from','direction','price','purchase_price','price_unit','content_quantity','content_unit','purchase_specification'].includes(key);
   const inventoryValuation=resetPrice&&row.values[key]!==value?undefined:row.inventoryValuation;
   let values=clearChangedAutomaticUnit((receiptSorting?changeReceiptSheetValues:changeSheetValues)(row.values,key,value),row,key,value);
+  if(resetPrice&&value!==row.values[key]&&row.values.catalog_basis){
+   values={...values,catalog_basis:'',catalog_date:''};
+   if(key==='unit')values={...values,price:'',purchase_price:'',price_unit:value,amount:'',price_source:'待帶入確認進價'};
+  }
   if(inventoryValuation)values=inventoryValuationDraft(values,inventoryValuation);
   else if(row.inventoryValuation&&key==='unit')values={...values,price:'',purchase_price:'',price_unit:value,amount:'',price_source:'待帶入確認進價',price_batch_id:''};
   setDrafts(old=>({...old,[row.id]:{...row,meta:resetPrice?{...row.meta as object,costQuote:undefined}:row.meta,inventoryValuation,values,requestId:crypto.randomUUID()}}));
@@ -145,7 +157,7 @@ export default function OperationsSheet(p:SheetProps){
    const requestId=crypto.randomUUID();
    setDrafts(old=>{
     const current=old[row.id]||row;
-    return {...old,[row.id]:{...current,values:inventoryValuationDraft(current.values,choice),inventoryValuation:choice,requestId}};
+    return {...old,[row.id]:{...current,values:inventoryValuationDraft({...current.values,catalog_basis:'',catalog_date:''},choice),inventoryValuation:choice,requestId}};
    });
   });
  }
@@ -222,7 +234,7 @@ export default function OperationsSheet(p:SheetProps){
     const formal=official_name||name;
     const alias=distinctCountName(formal,count_alias||name);
     return <><button type="button" className="inventory-name-details" aria-label={`${formal} 更多明細`} aria-expanded={more===row.id||!!row.fresh}
-     onClick={()=>setMore(more===row.id?null:row.id)}><strong className="inventory-formal-name">{formal}</strong></button>{alias&&<small className="stock-count-alias">門市別名　{alias}</small>}{row.values.catalog_price&&<small className="stock-count-alias">最新進價　{row.values.catalog_price}</small>}</>;
+     onClick={()=>setMore(more===row.id?null:row.id)}><strong className="inventory-formal-name">{formal}</strong></button>{alias&&<small className="stock-count-alias">門市別名　{alias}</small>}</>;
    }
    if(col.key==='inventory_spec')return inventory_spec||'—';
    if(col.key==='quantity')return quantity?.trim()?<>
@@ -231,8 +243,10 @@ export default function OperationsSheet(p:SheetProps){
    </>:'—';
    if(col.key==='purchase_price'){
     const conversion=pendingConversion(row);
-    if(price?.trim()&&!conversion)return Number(price).toLocaleString('zh-TW',{maximumFractionDigits:8});
-    const status=conversion?'單位待核':'待補價';
+    if(price?.trim()&&!conversion)return <>{Number(price).toLocaleString('zh-TW',{maximumFractionDigits:8})}
+     {row.values.catalog_date&&<small className="inventory-original-price">{row.values.catalog_date} 進價</small>}</>;
+    if(row.values.code&&!row.locked&&p.inventoryLinks?.pending)return '讀取進價中…';
+    const status=conversion?(row.values.catalog_basis?'待換算':'單位待核'):'待補價';
     const purchase=original_purchase||price_source?.split(' · 原進價 ')[1];
     return <div title={price_source||undefined}>
      {canValueInventory(row)?<button type="button" className="sheet-link inventory-price-pending" onClick={()=>openInventoryValuation(row)}>{status}</button>:<strong className="inventory-price-pending">{status}</strong>}

@@ -6,6 +6,7 @@ import React from 'react';
 import ts from 'typescript';
 import {automaticCostGuard,loadMovementAmounts,movementCostGuard,loadUncountedInventoryPrices,applyCostQuotes,restoreCostBasis} from '../lib/cost-price.ts';
 import {operationRecordStatus} from '../lib/operation-integrity.ts';
+import {currentItem,linkedCost} from '../lib/inventory-links.ts';
 import {inventoryStorageZones,inventoryEditExpected} from '../lib/inventory-monthly.ts';
 import {costBasisNote} from '../lib/cost-price.ts';
 import {workMonthRange,splitWorkDateRange,validWorkDateRange} from '../lib/work-date-selection.ts';
@@ -25,9 +26,9 @@ test('uncounted catalog reads prices in bounded batches without counts, writes, 
 });
 const source=readFileSync(new URL('../app/pilot/unified-operations-workspace.tsx',import.meta.url),'utf8');
 const compiled=ts.transpileModule(source.slice(source.indexOf('export default function')).replace('export default ',''),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React}}).outputText;
-async function login({inventoryBackoffice=false,receiptFailure=false,closed=false,historical=false,rows=[],kind='inventory',records=[],quoteLookup,integrated=false,suppliers=[],canAmount=true}={}){
+async function login({links,inventoryBackoffice=false,receiptFailure=false,closed=false,historical=false,rows=[],kind='inventory',records=[],quoteLookup,integrated=false,suppliers=[],canAmount=true}={}){
  const hooks=[],timers=[],calls=[];let cursor=0,effect=true;
- const scope={stockReceiptDisplay:()=>({}),stockReceiptLines:()=>[],stockCategory:()=>"",stockPackageSpecification:()=>"",formatPurchaseSpecification:()=>"",currentItem:()=>true,useInventoryLinks:()=>({}),workMonthRange,splitWorkDateRange,validWorkDateRange,loadMovementAmounts,movementCostGuard,sheetRowInDateRange,operationRecordStatus,useCustodyReminders:()=>({rows:[],tags:[],error:''}),ProductReminderBadge:()=>null,React,automaticCostGuard,inventoryStorageZones,inventoryEditExpected,costBasisNote,sheetNumber,transferDirectionValues,validatePurchaseSpecification,crypto,restoreCostBasis,costingUnits:[],useMemo:fn=>fn(),OperationsSheet:()=>null,loadUncountedInventoryPrices,applyCostQuotes,inventoryMonthEnd,inventoryPriceSource,monthNow:()=> '2026-10',day:v=>v.slice(0,10),text:v=>v==null?'':String(v),friendly:e=>String(e),monthRange:()=>({from:'2026-10-01',to:'2026-11-01'}),monthlyDisplayRows:r=>r,inventoryPurchases:r=>r,inventoryAccountLines:()=>[],inventoryFieldNotes:()=>'',PRODUCT_CATEGORIES:[],wasteReasons:[],canExportData:()=>true,AbortController,
+ const scope={stockReceiptDisplay:()=>({}),stockReceiptLines:()=>[],stockCategory:()=>"",stockPackageSpecification:()=>"",formatPurchaseSpecification:()=>"",currentItem,linkedCost,useInventoryLinks:()=>({data:links}),workMonthRange,splitWorkDateRange,validWorkDateRange,loadMovementAmounts,movementCostGuard,sheetRowInDateRange,operationRecordStatus,useCustodyReminders:()=>({rows:[],tags:[],error:''}),ProductReminderBadge:()=>null,React,automaticCostGuard,inventoryStorageZones,inventoryEditExpected,costBasisNote,sheetNumber,transferDirectionValues,validatePurchaseSpecification,crypto,restoreCostBasis,costingUnits:[],useMemo:fn=>fn(),OperationsSheet:()=>null,loadUncountedInventoryPrices,applyCostQuotes,inventoryMonthEnd,inventoryPriceSource,monthNow:()=> '2026-10',day:v=>v.slice(0,10),text:v=>v==null?'':String(v),friendly:e=>String(e),monthRange:()=>({from:'2026-10-01',to:'2026-11-01'}),monthlyDisplayRows:r=>r,inventoryPurchases:r=>r,inventoryAccountLines:()=>[],inventoryFieldNotes:()=>'',PRODUCT_CATEGORIES:[],wasteReasons:[],canExportData:()=>true,AbortController,
  readScopedReceiptAccounts:async()=>{if(receiptFailure)throw Error("RECEIPT_READ_TIMEOUT");return [];},readInventorySuppliers:async()=>suppliers,inventoryOriginalPurchaseLabel,supplierNameIndex,supplierNameKey,setTimeout:fn=>{timers.push(fn);return 1;},clearTimeout(){},
  rpc:async(name,args)=>{calls.push({name,args});if(name==='get_baihuayuan_record_flags')return [];if(name==='app_workspace')return {records,products:[]};if(name==='get_pilot_expiry_waste')return {waste:records,products:[],can_view_amount:canAmount,permissions:{audit:canAmount}};if(name==='baihuayuan_inventory_month'||name==='inventory_month_read')return {month:'2026-10-01',rows,source_id:'session',count_date:'2026-09-30',closed,historical};if(name==='get_pilot_inventory_catalog')return [{product_id:'p1',name:'冷凍起酥片300g/36pcs',unit:'箱',unit_price:null,zone:'乾貨'},{product_id:'p2',name:'人工價格',unit:'包',unit_price:19,zone:'乾貨'}];if(name==='save_baihuayuan_inventory_inline_v3'||name==='save_baihuayuan_sheet_row')return {saved:true};if(name==='baihuayuan_cost_quotes'&&quoteLookup)return quoteLookup(args.p_items);if(name==='baihuayuan_cost_quotes')return args.p_items.map(i=>({price:i.product_id==='p1'?5550:23,source:'已確認建檔進貨'}));throw Error('Unexpected write/read '+name);},
  useState:initial=>{const i=cursor++;if(!(i in hooks))hooks[i]=typeof initial==='function'?initial():initial;return [hooks[i],v=>{hooks[i]=typeof v==='function'?v(hooks[i]):v;}];},useRef:v=>{const i=cursor++;return hooks[i]||(hooks[i]={current:v});},useCallback:fn=>fn,useEffect:fn=>{if(effect)fn();}};
@@ -169,4 +170,20 @@ test('backoffice retains saved inventory and discloses unavailable receipt data 
  assert.equal(props.rows[0].values.quantity,'2');
  assert.ok(calls.some(c=>c.name==='inventory_month_read'));
  assert.ok(!calls.some(c=>c.name==='baihuayuan_code_management'));
+});
+
+test('a stored CP link fills only open missing costs, including a zero count, without overwriting the edit guard',async()=>{
+ const links={items:[{source_row:3,item_code:'CP-0003',item_name:'測試品',purchase_unit:'罐',listed_price:50,listed_purchase_date:'2026-11-03'}],links:{p1:{source:3}}};
+ const row={row_key:'p1',product_id:'p1',name:'測試',unit:'罐',current_quantity:0,unit_price:null,amount:0,review_note:'',zones:[]};
+ const read=async (change={},flags={})=>(await login({links,rows:[{...row,...change}],integrated:true,inventoryBackoffice:true,...flags})).props.rows[0];
+ const filled=await read();
+ assert.equal(filled.values.price,'50');
+ assert.equal(filled.values.amount,'0');
+ assert.equal(filled.values.catalog_date,'2026-11-03');
+ assert.equal(filled.meta.row.unit_price,null);
+ assert.equal((await read({current_quantity:3})).values.amount,'150');
+ assert.equal((await read({unit_price:0})).values.price,'0');
+ assert.equal((await read({unit_price:12})).values.price,'12');
+ assert.equal((await read({unit:'袋'})).values.price_pending,'conversion');
+ for(const flags of [{closed:true},{historical:true}])assert.equal((await read({},flags)).values.price,'');
 });

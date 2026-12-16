@@ -51,3 +51,16 @@ test('inventory groups canonical supplier names, retains distinct prices, and re
  assert.equal(edited.計價規格,'箱');
  assert.equal(edited.包裝規格,'4公斤');
 });
+
+test('matching costs export numeric zero totals and label unconvertible CP items',()=>{
+ const book=XLSX.utils.book_new();
+ const rows=[makeLine('a',{unit:'罐',unit_price:85,current_quantity:0,amount:0,catalogStatus:'食材價格表 · CP-0001'}),makeLine('b',{unit_price:null,amount:null,catalogStatus:'待換算'})];
+ appendInventoryWorkbook(XLSX,book,rows,[{product_id:'a',code:'CP-0001'},{product_id:'b',code:'CP-0002'}],directory);
+ const sheet=XLSX.read(XLSX.write(book,{type:'buffer',bookType:'xlsx'})).Sheets['食材'];
+ const records=XLSX.utils.sheet_to_json(sheet,{header:1,defval:null});
+ const a=records.find(r=>r[0]==='CP-0001'),b=records.find(r=>r[0]==='CP-0002');
+ assert.deepEqual(a.slice(4,7),[85,'罐',0]);
+ assert.match(a[7],/食材價格表/);
+ assert.equal(b[6],null);
+ assert.match(b[7],/待換算/);
+});

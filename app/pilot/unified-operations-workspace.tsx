@@ -1,6 +1,6 @@
 'use client';
 import {useInventoryLinks} from './inventory-links';
-import {currentItem} from '@/lib/inventory-links';
+import {currentItem,linkedCost} from '@/lib/inventory-links';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {operationRecordStatus} from '@/lib/operation-integrity';
 import {formatPurchaseSpecification,validatePurchaseSpecification} from '@/lib/purchase-specification';
@@ -191,7 +191,8 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
    const receipt=stockReceiptDisplay(meta.row,code,undefined,stockReceipts,meta.supplierNames||[row.values.supplier]);
    const bound=bySource.get(linkData?.links[meta.row.product_id]?.source??-1);
    const name=bound?.item_name||receipt.name||row.values.receipt_name||row.values.name;
-   return {...row,values:{...row.values,official_name:name,
+   const values=bound&&meta.row.unit_price==null?linkedCost(row.values,bound,!!row.locked||row.state!=='LIVE'):row.values;
+   return {...row,values:{...values,official_name:name,
     code:bound?.item_code||'',legacy_code:code,product_spec:meta.catalog?.specification||'',
     catalog_price:bound?.listed_price!=null?'NT$ '+bound.listed_price+'／'+(bound.purchase_unit||'待補單位'):'',
     inventory_spec:bound?.specification||receipt.spec||row.values.inventory_spec,
@@ -224,7 +225,7 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
     if(row.inventoryValuation){
      await rpc('save_baihuayuan_inventory_valuation',{...args,p_expected:inventoryEditExpected(r),p_choice:row.inventoryValuation,
       p_edit:{name:v.name,unit:v.unit,quantity:sheetNumber(v.quantity),note:row.values.note||'',request_id:request}});
-    }else await rpc('save_baihuayuan_inventory_inline_v3',{...args,p_expected:{...inventoryEditExpected(r),...automaticCostGuard(row)},p_name:v.name,p_unit:v.unit,p_quantity:sheetNumber(v.quantity),p_unit_price:sheetNumber(v.price),p_note:v.note||'行政表格修正'});
+    }else await rpc('save_baihuayuan_inventory_inline_v3',{...args,p_expected:{...inventoryEditExpected(r),...automaticCostGuard(row)},p_name:v.name,p_unit:v.unit,p_quantity:sheetNumber(v.quantity),p_unit_price:row.values.catalog_basis?r.unit_price:sheetNumber(v.price),p_note:(row.values.catalog_basis?row.values.note:v.note)||'行政表格修正'});
    }
    else if(meta?.catalog){const c=meta.catalog;await operationDeadline(signal=>writeOperation(store.id,'count.catalog-edit',{id:c.product_id,name:v.name,unit:v.unit,specification:c.specification,updated_at:c.updated_at,unit_price:sheetNumber(v.price)},request,signal));}else throw Error('此筆尚無可修改的本月盤點來源，請先確認月份。');
   }else{const old=row.meta as Movement|WasteRecord|undefined;const expected=kind==='transfer'?{revision:(old as Movement)?.revision}:old?{name:old.name,quantity:old.quantity,unit:old.unit,price:(old as WasteRecord).reference_price,note:(old as WasteRecord).note||'',reason:(old as WasteRecord).reason,actor:(old as WasteRecord).actor_name,date:(old as WasteRecord).work_date}:{};await rpc('save_baihuayuan_sheet_row',{p_store_id:store.id,p_kind:kind,p_id:row.fresh?null:row.id,p_value:{...v,...(canAmount?movementCostGuard(row):{})},p_expected:expected,p_request_id:request});}
@@ -253,7 +254,12 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
   const [{identities,suppliers},XLSX]=await Promise.all([readInventoryExportData(store.id),import('xlsx')]);
   const lines=selected.map(({id,meta,values}):InventoryExportLine=>{
    const {row,catalog}=(meta as InventoryMeta|undefined)||{};
-   if(row&&inventoryBackoffice&&values.code)return {...row,name:values.official_name||row.name};
+   if(row&&inventoryBackoffice&&values.code){
+    const name=values.official_name||row.name;
+    if(values.catalog_basis)return {...row,name,unit_price:sheetNumber(values.price),amount:sheetNumber(values.amount),
+     price_purchase:null,review_note:'',catalogStatus:values.price_pending==='conversion'?'待換算':values.price_source};
+    return {...row,name};
+   }
    return row??{
     row_key:id,product_id:catalog?.product_id||'',name:values.name,supplier:values.supplier,
     category:values.category,unit:values.unit,current_quantity:null,amount:null,
@@ -262,6 +268,7 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
    };
   });
   const book=XLSX.utils.book_new();
+  if(inventoryBackoffice&&selected.some(r=>r.values.code&&!r.values.price&&!r.locked)&&(linkControl.pending||linkControl.error))throw Error('配對進價尚未載入，請稍後再匯出。');
   if(inventoryBackoffice&&!linkData)throw Error('品號尚未載入，請稍後重試。');
   const codes=lines.map((line,index)=>({product_id:line.product_id,code:selected[index].values.code||'',count_name:line.name,names:[]}));
   appendInventoryWorkbook(XLSX,book,lines,inventoryBackoffice?codes:identities,suppliers);
