@@ -17,7 +17,7 @@ const icons=Object.fromEntries(['ArrowLeft','BookOpen','Check','ChevronDown','Ch
 function harness(storage=new Map(),initialProps={}){
  const hooks=[];let cursor=0,tree;
  const react={...React,useMemo(fn,deps){const index=cursor++,old=hooks[index];if(!old||deps.some((value,i)=>!Object.is(value,old.deps[i])))hooks[index]={value:fn(),deps};return hooks[index].value;},useState(initial){const index=cursor++;hooks[index]??={value:typeof initial==='function'?initial():initial};return[hooks[index].value,value=>{hooks[index].value=typeof value==='function'?value(hooks[index].value):value;}];},useRef(value){const index=cursor++;hooks[index]??={value:{current:value}};return hooks[index].value;},useEffect(){cursor++;},useCallback(fn){cursor++;return fn;}};
- const props={document:{...costing.emptyRecipe(),name:'炒洋蔥',kind:'prep',yield:'675',unit:'g',portion_quantity:'30',lines:[{id:'a',name:'洋蔥',product_id:'p',quantity:'1000',unit:'g'}]},recipeId:'r',workspace:{recipes:[],products:[{id:'p',ingredient_code:'F000001',name:'洋蔥',unit:'kg'},{id:'q',ingredient_code:'F000002',name:'海鹽',unit:'g'}],prices:[{key:'p:p',unit:'g',price:.07,source:'已核對進貨',effective_date:'2026-09-29'}],can_price:false},status:'已儲存',saving:false,onChange:patch=>{props.document={...props.document,...patch};},onBack(){},onCopy(){},onSave(){},onPrice:async()=>true};
+ const props={document:{...costing.emptyRecipe(),name:'炒洋蔥',kind:'prep',yield:'675',unit:'g',portion_quantity:'30',lines:[{id:'a',name:'洋蔥',product_id:'p',quantity:'1000',unit:'g'}]},recipeId:'r',workspace:{recipes:[],products:[{id:'p',ingredient_code:'CP-0001',name:'洋蔥',unit:'kg'},{id:'q',ingredient_code:'CP-0002',name:'海鹽',unit:'g'}],prices:[{key:'p:p',unit:'g',price:.07,source:'已核對進貨',effective_date:'2026-09-29'}],can_price:false},status:'已儲存',saving:false,onChange:patch=>{props.document={...props.document,...patch};},onBack(){},onCopy(){},onSave(){},onPrice:async()=>true};
  Object.assign(props,initialProps);
  const rescues=[];
  const pricingScope={exports:{},require:()=>costing};runInNewContext(compile(readFileSync(new URL('../lib/recipe-price-draft.ts',import.meta.url),'utf8')),pricingScope);
@@ -205,10 +205,10 @@ test('corrupt stored prices remain intact and rescue download contains current u
 
 test('recipe alias search selects the coded purchase name and price',()=>{
  const h=harness();
- h.props.workspace.ingredients=[{id:'oregano',ingredient_code:'F000128',name:'俄力岡葉',unit:'g',aliases:[],recipe_aliases:['乾奧勒岡葉'],cost_price:1.8,review_status:'confirmed'}];
+ h.props.workspace.ingredients=[{id:'oregano',ingredient_code:'CP-0128',name:'俄力岡葉',unit:'g',aliases:[],recipe_aliases:['乾奧勒岡葉'],cost_price:1.8,review_status:'confirmed'}];
  h.props.workspace.prices.push({key:'i:oregano',unit:'g',price:1.8,source:'食材價格表'});
  h.render();h.click('加入食材');h.fill('搜尋食材或備料','乾奧勒岡葉');
- assert.match(h.html(),/<strong>俄力岡葉<\/strong><small>品號 F000128/);
+ assert.match(h.html(),/<strong>俄力岡葉<\/strong><small>品號 CP-0128/);
  h.click('加入俄力岡葉');h.click('加入配方');
  assert.equal(h.props.document.lines[1].name,'俄力岡葉');
  assert.equal(h.props.document.lines[1].ingredient_id,'oregano');
@@ -237,7 +237,7 @@ test('total stays full-recipe for multiple yields and component tabs use locked 
 test('linked ingredient displays its purchase name and supplier context',()=>{
  const h=harness();
  h.props.document.lines=[{id:'herb',name:'俄力岡葉',ingredient_id:'oregano',quantity:'10',unit:'g'}];
- h.props.workspace.ingredients=[{id:'oregano',ingredient_code:'F000003',name:'俄力岡葉',unit:'g',aliases:[],recipe_aliases:['乾奧勒岡葉'],supplier_name:'香料商',cost_price:1.8,review_status:'confirmed'}];
+ h.props.workspace.ingredients=[{id:'oregano',ingredient_code:'CP-0003',name:'俄力岡葉',unit:'g',aliases:[],recipe_aliases:['乾奧勒岡葉'],supplier_name:'香料商',cost_price:1.8,review_status:'confirmed'}];
  h.props.workspace.prices=[{key:'i:oregano',name:'俄力岡葉',unit:'g',price:1.8,source:'食材價格表',supplier_name:'香料商',source_ref:{specification:'100g／瓶'}}];
  h.render();const before=JSON.stringify(h.props.document);
  assert.equal(h.picker('第1項食材名稱').name,'俄力岡葉');
@@ -282,4 +282,14 @@ test('the inline picker reuses coded options and leaves the saved line unchanged
  h.fill('第1項食材名稱','未建檔食材');
  assert.equal(h.props.document.lines[0].product_id,'p');
  assert.equal(h.props.document.lines[0].quantity,'1200');
+});
+
+test('ingredient search omits legacy material codes even when names match',()=>{
+ const h=harness();
+ h.props.workspace.products.push({id:'old',ingredient_code:'F006195',name:'海鹽',unit:'g'});
+ h.render();
+ h.click('加入食材');
+ h.fill('搜尋食材或備料','海鹽');
+ assert.doesNotMatch(h.html(),/F006195/);
+ assert.ok(h.button('加入海鹽'));
 });

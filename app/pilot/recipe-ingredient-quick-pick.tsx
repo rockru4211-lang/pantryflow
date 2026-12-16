@@ -8,12 +8,14 @@ import {useEffect,useRef,useState} from 'react';
 import {recipeIngredientNameKey,type RecipeIngredientOption} from '@/lib/recipe-cost';
 import './recipe-ingredient-quick-pick.css';
 
-export default function RecipeIngredientQuickPick({storeId,label,name,code,options,disabled,choose,create}:{
- storeId?:string;label:string;name:string;code?:string;options:RecipeIngredientOption[];disabled?:boolean;
+export default function RecipeIngredientQuickPick({searchTerm,storeId,label,name,code,options,disabled,choose,create}:{
+ searchTerm?:string;storeId?:string;label:string;name:string;code?:string;options:RecipeIngredientOption[];disabled?:boolean;
  choose:(option:RecipeIngredientOption)=>void;
  create?:(name:string,requestId:string)=>Promise<RecipeIngredientOption>;
 }){
- const [query,setQuery]=useState<string|null>(null);
+ const [inputQuery,setQuery]=useState<string|null>(null);
+ const inPicker=searchTerm!==undefined;
+ const query=searchTerm??inputQuery;
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const request=useRef<{name:string;id:string}|null>(null);
  const term=recipeIngredientNameKey(query||'');
@@ -37,7 +39,7 @@ export default function RecipeIngredientQuickPick({storeId,label,name,code,optio
  },[storeId,opened,activeCatalog,retry]);
  const optionByCode=new Map(options.map(item=>[item.ingredient_code,item]));
  const rowByCode=new Map<string,Row>();
- const choices:RecipeIngredientOption[]=!storeId?options:rows.flatMap(row=>{
+ const choices:RecipeIngredientOption[]=!storeId?options.filter(item=>/^CP-\d+$/.test(item.ingredient_code||'')):rows.flatMap(row=>{
   const code=row.item_code;
   if(row.archived||!code||!/^CP-\d+$/.test(code)||rowByCode.has(code))return [];
   rowByCode.set(code,row);
@@ -73,7 +75,11 @@ export default function RecipeIngredientQuickPick({storeId,label,name,code,optio
   if(!create||!next||busy)return;
   if(request.current?.name!==next)request.current={name:next,id:crypto.randomUUID()};
   setBusy(true);setError('');
-  try{select(await create(next,request.current.id));}
+  try{
+   const item=await create(next,request.current.id);
+   if(!/^CP-\d+$/.test(item.ingredient_code||''))throw Error('正在重新讀取 CP 品號，請從清單選取。');
+   select(item);
+  }
   catch(e){
    setError(e instanceof Error?e.message:'新增未確認，請重試。');
    setCatalogError(false);
@@ -83,20 +89,20 @@ export default function RecipeIngredientQuickPick({storeId,label,name,code,optio
   finally{setBusy(false);}
  }
  return <div className="recipe-ingredient-quick-pick" onBlur={event=>{if(!busy&&!event.currentTarget.contains(event.relatedTarget))setQuery(null);}}>
-  <input aria-label={label} value={query??name} maxLength={160} disabled={disabled||busy}
+  {!inPicker&&<input aria-label={label} value={query??name} maxLength={160} disabled={disabled||busy}
    onFocus={()=>setQuery(name)} onChange={event=>{setQuery(event.target.value);setError('');}}
-   onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Escape'){event.stopPropagation();setQuery(null);}if(event.key==='Enter'&&results.length===1){event.preventDefault();void pick(results[0]);}}}/>
+   onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Escape'){event.stopPropagation();setQuery(null);}if(event.key==='Enter'&&results.length===1){event.preventDefault();void pick(results[0]);}}}/>}
   {code&&<small>品號 {code}</small>}
-  {query!==null&&<div className="recipe-ingredient-quick-options">
+  {query!==null&&<div className={inPicker?"recipe-match-list":"recipe-ingredient-quick-options"}>
    {results.map(item=>{
     const row=mapped(item);
     const amount=row?row.listed_price:item.price?.cost_price??item.price?.price;
     const unit=row?row.purchase_unit:item.price?.unit;
     return <div className="catalog-option" key={item.key}>
-     <button type="button" disabled={busy} onClick={()=>void pick(item)}>
+     <button type="button" aria-label={`加入${item.name}`} disabled={disabled||busy} onClick={()=>void pick(item)}>
       <strong>{item.name}</strong><small>品號 {item.ingredient_code}{amount==null?' · 待進價':` · NT$ ${amount.toLocaleString('zh-TW',{maximumFractionDigits:6})}${unit?`／${unit}`:''}`}</small>
      </button>
-     {row?.can_manage&&!disabled&&<CatalogMenu row={row} open={setSelection}/>}
+     {!inPicker&&row?.can_manage&&!disabled&&<CatalogMenu row={row} open={setSelection}/>}
     </div>;
    })}
    {canCreate&&<button type="button" disabled={busy} onClick={()=>void add()}>{busy?'建立中…':`＋ 新增「${query.trim()}」`}</button>}

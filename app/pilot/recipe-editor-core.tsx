@@ -142,8 +142,9 @@ export default function RecipeEditor({onEditParent,storeId,parentRecipeId,docume
  const yieldHintControl=showYieldHint&&<div className="recipe-yield-hint"><small>原食譜記載：製成{yieldHint.name} {yieldHint.quantity}{yieldHint.unit}</small><button type="button" className="text-button" onClick={()=>onChange({yield:yieldHint.quantity,unit:yieldHint.unit})}>採用 {yieldHint.quantity}{yieldHint.unit}</button></div>;
  const term=recipeIngredientNameKey(search);
  const {ingredients:catalogIngredients,products:catalogProducts,prices:catalogPrices,price_references:catalogReferences,price_candidates:catalogCandidates}=workspace;
- const ingredients=useMemo(()=>uniqueCatalogCodes(recipeIngredientOptions({ingredients:catalogIngredients,products:catalogProducts,prices:catalogPrices,price_references:catalogReferences,price_candidates:catalogCandidates,recipes:[],can_price:false}).filter(item=>!isHistoricalUsageLabel(item.name)),item=>item.ingredient_code),[catalogIngredients,catalogProducts,catalogPrices,catalogReferences,catalogCandidates]);
- const products=picking?ingredients.filter(p=>`${p.ingredient_code||''} ${p.name} ${(p.aliases||[]).join(' ')} ${p.specification||''} ${p.price?.supplier_name||p.price?.source_ref?.supplier_name||''}`.normalize('NFKC').toLowerCase().includes(term)):[];
+ const ingredients=useMemo(()=>uniqueCatalogCodes(recipeIngredientOptions({purchaseCatalogCodes:workspace.purchaseCatalogCodes,ingredients:catalogIngredients,products:catalogProducts,prices:catalogPrices,price_references:catalogReferences,price_candidates:catalogCandidates,recipes:[],can_price:false}).filter(item=>!isHistoricalUsageLabel(item.name)),item=>item.ingredient_code),[workspace.purchaseCatalogCodes,catalogIngredients,catalogProducts,catalogPrices,catalogReferences,catalogCandidates]);
+
+ const products=picking&&!storeId?ingredients.filter(p=>/^CP-\d+$/.test(p.ingredient_code||'')&&`${p.ingredient_code||''} ${p.name} ${(p.aliases||[]).join(' ')} ${p.specification||''} ${p.price?.supplier_name||p.price?.source_ref?.supplier_name||''}`.normalize('NFKC').toLowerCase().includes(term)):[];
  const preps=picking?workspace.recipes.filter(r=>r.id!==recipeId&&!excludedRecipeIds.includes(r.id)&&r.document.kind==='prep'&&r.document.name.toLowerCase().includes(term)):[];
  useEffect(()=>{if(!focusLine.current)return;const target=root.current?.querySelector<HTMLInputElement>(`[data-quantity-id="${focusLine.current}"]`);target?.focus();target?.select();focusLine.current=null;},[doc.lines]);
  useEffect(()=>{if(picking)searchInput.current?.focus({preventScroll:true});},[picking]);
@@ -231,28 +232,19 @@ export default function RecipeEditor({onEditParent,storeId,parentRecipeId,docume
  };
  function choosePick(name:string,unit:string,product_id?:string,recipe_id?:string,ingredient_id?:string){if(!worksheet){add(name,unit,product_id,recipe_id,ingredient_id);return;}setPicked({name,unit:unit||'g',product_id,recipe_id,ingredient_id});setPickedQuantity('');}
  const pickedCost=picked?recipeCost({...doc,lines:[{...picked,id:'preview',quantity:pickedQuantity}]},previewWorkspace,[recipeId]).lines[0]?.amount??null:null;
- const [creatingIngredient,setCreatingIngredient]=useState(false),[createIngredientError,setCreateIngredientError]=useState('');
- const createIngredientRequest=useRef<{name:string;id:string}|null>(null);
- async function addCatalogIngredient(){
-  const name=search.trim();
-  if(!name||!onCreateIngredient||creatingIngredient)return;
-  if(createIngredientRequest.current?.name!==name)createIngredientRequest.current={name,id:crypto.randomUUID()};
-  setCreatingIngredient(true);setCreateIngredientError('');
-  try{
-   const item=await onCreateIngredient(name,createIngredientRequest.current.id);
-   choosePick(item.name,recipeUnit(item.unit),item.product_id,undefined,item.ingredient_id);
-  }catch(e){setCreateIngredientError(e instanceof Error?e.message:'新增未確認，請重試。');}
-  finally{setCreatingIngredient(false);}
- }
  const ingredientPicker=<div className="recipe-picker" onKeyDown={e=>{if(e.key==='Escape')setPicking(false);}}>
      <label className="recipe-search"><Search size={19}/><input ref={searchInput} aria-label="搜尋食材或備料" placeholder="搜尋食材或備料，直接加入" value={search} onFocus={()=>setPicking(true)} onChange={e=>{setSearch(e.target.value);setPicking(true);}}/>{picking&&<button className="recipe-icon-button" aria-label="收起食材搜尋" onClick={()=>setPicking(false)}><X size={18}/></button>}</label>
      {picking&&<div className="recipe-picker-results"><div className="recipe-picker-tabs">{([['all','全部'],['products','食材'],['prep','配件']] as const).map(([value,label])=><button key={value} aria-pressed={kind===value} onClick={()=>setKind(value)}>{label}</button>)}</div>
       <div className="recipe-match-list">
        {kind!=='prep'&&products.slice(0,15).map(item=><button key={item.key} type="button" aria-label={`加入${item.name}`} onClick={()=>choosePick(item.name,recipeUnit(item.unit),item.product_id,undefined,item.ingredient_id)}><span><strong>{item.name}</strong><small>品號 {item.ingredient_code} · {item.price?`${recipeMoney(item.price.cost_price??item.price.price)}／${item.price.unit}`:'待進價'}</small></span><Plus size={19}/></button>)}
+       {kind!=='prep'&&storeId&&<RecipeIngredientQuickPick storeId={storeId} label="搜尋食材" name="" searchTerm={search}
+        options={ingredients} disabled={locked||readOnly} create={workspace.can_price?onCreateIngredient:undefined}
+        choose={item=>{
+         if(item.ingredient_id&&item.ingredient_code)setSelectedCatalogCodes(codes=>({...codes,[item.ingredient_id!]:item.ingredient_code!}));
+         choosePick(item.name,recipeUnit(item.unit),item.product_id,undefined,item.ingredient_id);
+        }}/>}
        {kind!=='products'&&preps.slice(0,15).map(r=><button key={r.id} onClick={()=>choosePick(r.document.name,r.document.unit,undefined,r.id)}><span><strong><span className="recipe-picker-code">{r.recipe_code||'—'}</span>{r.document.name}<em>配件</em></strong><small>製成 {r.document.yield||'待填'} {r.document.unit}</small></span><Plus size={19}/></button>)}
       </div>
-      {term&&kind!=='prep'&&workspace.can_price&&onCreateIngredient&&!products.some(item=>[item.name,...(item.aliases||[])].some(name=>recipeIngredientNameKey(name)===term))&&<button type="button" className="recipe-add-new" disabled={creatingIngredient} onClick={()=>void addCatalogIngredient()}><Plus size={17}/>{creatingIngredient?'建立中…':`新增「${search.trim()}」`}</button>}
-      {createIngredientError&&<p role="alert">{createIngredientError}</p>}
       {onCreatePrep&&kind!=='products'&&<button className="recipe-add-new" onClick={()=>void afterPrices(()=>{setPicking(false);onCreatePrep(search.trim());})}><Plus size={17}/>建立新配件{term?`「${search.trim()}」`:''}</button>}
       {!term&&<small className="recipe-picker-hint">輸入名稱可搜尋更多食材；選取後直接填用量。</small>}
      </div>}
