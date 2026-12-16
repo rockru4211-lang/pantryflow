@@ -29,11 +29,12 @@ type Props = {
  tools?:ReactNode; organizationFields?:ReactNode; fieldFlow?:ReactNode;
  draftKey?:string; registerPriceSave?:(handler:(()=>Promise<boolean>)|null)=>void;
  onAttachComponents?:()=>void;onFillPrices?:()=>void;fillingPrices?:boolean;fillNotice?:string;
+ onEditParent?:(id:string,patch:Partial<RecipeDocument>)=>void;
  initialComponentId?:string; inlineComponent?:boolean; renderComponent?:(id:string)=>ReactNode; onPriceDraftChange?:()=>void;
  embedded?:boolean; locked?:boolean;readOnly?:boolean; onOpenPrep?:(id:string)=>void; onCreatePrep?:(name:string)=>void; excludedRecipeIds?:string[];
 };
 
-export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipeId,workspace,status,onChange,onBack,backLabel='食譜清單',onCopy,onSave,draftKey,registerPriceSave,initialComponentId,inlineComponent=false,renderComponent,onPriceDraftChange,embedded=false,locked=false,readOnly=false,onOpenPrep,onCreatePrep,excludedRecipeIds=[],onFillPrices,fillingPrices=false,fillNotice='',onAttachComponents,tools,organizationFields,fieldFlow,onCreateIngredient}:Props){
+export default function RecipeEditor({onEditParent,storeId,parentRecipeId,document:doc,recipeId,workspace,status,onChange,onBack,backLabel='食譜清單',onCopy,onSave,draftKey,registerPriceSave,initialComponentId,inlineComponent=false,renderComponent,onPriceDraftChange,embedded=false,locked=false,readOnly=false,onOpenPrep,onCreatePrep,excludedRecipeIds=[],onFillPrices,fillingPrices=false,fillNotice='',onAttachComponents,tools,organizationFields,fieldFlow,onCreateIngredient}:Props){
  const notesView=useMemo(()=>recipeNotesView(doc.notes),[doc.notes]);
  const [originalOpen,setOriginalOpen]=useState(false);
  const [methodEditing,setMethodEditing]=useState(false),[methodsOpen,setMethodsOpen]=useState(true);
@@ -104,6 +105,35 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
  const componentWorkspace={...previewWorkspace,recipes:workspace.recipes.some(r=>r.id===recipeId)?workspace.recipes.map(r=>r.id===recipeId?editedRoot:r):[...workspace.recipes,editedRoot]};
  const components=worksheet?recipeComponents(editedRoot,componentWorkspace):[];
  const selectedComponent=components.find(component=>component.id===expandedPrep)||components[0];
+ const [removal,setRemoval]=useState<{componentId:string;parentId:string}|null>(null);
+ const removalParents=new Map<string,RecipeDocument>();
+ if(selectedComponent){
+  for(const {parent} of selectedComponent.uses){
+   removalParents.set(parent.id,parent.id===recipeId?doc:parent.document);
+  }
+  if(!removalParents.size)removalParents.set(recipeId,doc);
+ }
+ const removalParent=removal&&removal.componentId===selectedComponent?.id?removalParents.get(removal.parentId):undefined;
+ function detachComponent(){
+  if(!removal||!removalParent||locked||readOnly)return;
+  const {componentId,parentId}=removal;
+  const patch:Partial<RecipeDocument>={
+   lines:removalParent.lines.filter(line=>line.recipe_id!==componentId),
+   component_order:removalParent.component_order?.filter(id=>id!==componentId),
+   excluded_component_ids:[...new Set([...(removalParent.excluded_component_ids||[]),componentId])],
+  };
+  if(parentId===recipeId)onChange(patch);
+  else if(onEditParent){
+   // Remove the saved tab too. Other live references still appear through traversal.
+   onChange({
+    component_order:doc.component_order?.filter(id=>id!==componentId),
+    excluded_component_ids:[...new Set([...(doc.excluded_component_ids||[]),componentId])],
+   });
+   onEditParent(parentId,patch);
+  }
+  setRemoval(null);
+  setExpandedPrep(null);
+ }
  const summary=recipeCostSummary(displayDoc,cost);
  const yieldQty=Number(doc.yield),perUnit=summary.unitAmount;
  const portion=recipePortionCost(displayDoc,cost);
@@ -285,14 +315,23 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
     <div className="recipe-section-heading"><h2>配件組成</h2><small>隨主食譜一起儲存</small></div>
     <div className="recipe-component-tablist" role="tablist" aria-label="選擇配件">{components.map(component=>{const usage=recipeUsageSummary(editedRoot,component.id);return <button type="button" key={component.id} role="tab" aria-label={component.name} id={`component-tab-${recipeId}-${component.id}`} aria-controls={`component-panel-${recipeId}`} aria-selected={selectedComponent?.id===component.id} onClick={()=>setExpandedPrep(component.id)}><span>{component.name}</span><small>{component.recipe?.recipe_code||'—'}</small><small>{usage.lines.length?`本食譜使用 ${recipeMoney(usage.amount)}`:component.uses.length?'計入上層配件':'未設定使用量'}</small></button>;})}</div>
     {selectedComponent&&<div role="tabpanel" id={`component-panel-${recipeId}`} aria-labelledby={`component-tab-${recipeId}-${selectedComponent.id}`}>
+     {!readOnly&&Array.from(removalParents,([parentId,parent])=>{
+      const baseUsed=parent.lines.some(line=>line.recipe_id===selectedComponent.id&&line.id===parent.size_base_line_id);
+      return <button type="button" key={parentId} className="recipe-secondary rd-danger"
+       disabled={locked||baseUsed||(parentId!==recipeId&&!onEditParent)}
+       onClick={()=>setRemoval({componentId:selectedComponent.id,parentId})}>
+       {baseUsed?'請先變更份量基準':parentId===recipeId?'從本食譜移除配件':`從「${parent.name}」移除配件`}
+      </button>;
+     })}
+     {removalParent&&removal&&<RecipeModal title={`移除「${selectedComponent.name}」？`} onClose={()=>setRemoval(null)}>
+      <p>將從「{removalParent.name}」移除此配件及其用量。配件原始配方會保留。</p>
+      {removal.parentId!==recipeId&&<p>儲存後，其他使用「{removalParent.name}」的食譜也會受影響。</p>}
+      <footer className="recipe-modal-footer">
+       <button type="button" className="recipe-secondary" onClick={()=>setRemoval(null)}>取消</button>
+       <button type="button" className="shell-primary" disabled={locked||readOnly} onClick={detachComponent}>確認移除</button>
+      </footer>
+     </RecipeModal>}
      {selectedComponent.recipe?(renderComponent?renderComponent(selectedComponent.id):<p>配件組成：{selectedComponent.recipe.document.lines.map(line=>line.name).join('、')}</p>):<p>找不到此配件，已保存成本保留。<button type="button" className="text-button" onClick={()=>{const usage=doc.lines.find(line=>line.recipe_id===selectedComponent.id);if(usage)openLine(usage);}}>選擇配件來源</button></p>}
-     {selectedComponent.recipe&&!selectedComponent.uses.length&&<button type="button" className="recipe-secondary" disabled={locked||readOnly} onClick={()=>{
-      onChange({
-       component_order:doc.component_order?.filter(id=>id!==selectedComponent.id),
-       excluded_component_ids:[...new Set([...(doc.excluded_component_ids||[]),selectedComponent.id])],
-      });
-      setExpandedPrep(null);
-     }}>從本食譜移除配件</button>}
      {!doc.lines.some(line=>line.recipe_id===selectedComponent.id)&&selectedComponent.recipe&&<button type="button" className="recipe-secondary" onClick={()=>add(selectedComponent.recipe!.document.name,selectedComponent.recipe!.document.unit,undefined,selectedComponent.id)}>加入主配方並設定用量</button>}
     </div>}
    </section>}
