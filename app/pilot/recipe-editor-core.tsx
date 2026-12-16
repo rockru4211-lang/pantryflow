@@ -283,11 +283,10 @@ export default function RecipeEditor({storeId,parentRecipeId,document:doc,recipe
     <div className="recipe-component-tablist" role="tablist" aria-label="選擇配件">{components.map(component=>{const usage=recipeUsageSummary(editedRoot,component.id);return <button type="button" key={component.id} role="tab" aria-label={component.name} id={`component-tab-${recipeId}-${component.id}`} aria-controls={`component-panel-${recipeId}`} aria-selected={selectedComponent?.id===component.id} onClick={()=>setExpandedPrep(component.id)}><span>{component.name}</span><small>{component.recipe?.recipe_code||'—'}</small><small>{usage.lines.length?`本食譜使用 ${recipeMoney(usage.amount)}`:component.uses.length?'計入上層配件':'未設定使用量'}</small></button>;})}</div>
     {selectedComponent&&<div role="tabpanel" id={`component-panel-${recipeId}`} aria-labelledby={`component-tab-${recipeId}-${selectedComponent.id}`}>
      {selectedComponent.recipe?(renderComponent?renderComponent(selectedComponent.id):<p>配件組成：{selectedComponent.recipe.document.lines.map(line=>line.name).join('、')}</p>):<p>找不到此配件，已保存成本保留。<button type="button" className="text-button" onClick={()=>{const usage=doc.lines.find(line=>line.recipe_id===selectedComponent.id);if(usage)openLine(usage);}}>選擇配件來源</button></p>}
-     {!selectedComponent.uses.length&&<button type="button" className="recipe-secondary" disabled={locked||readOnly} onClick={()=>{
-      const ids=selectedComponent.recipe?[selectedComponent.id]:selectedComponent.candidates.map(card=>card.id);
+     {selectedComponent.recipe&&!selectedComponent.uses.length&&<button type="button" className="recipe-secondary" disabled={locked||readOnly} onClick={()=>{
       onChange({
-       component_order:doc.component_order?.filter(id=>id!==selectedComponent.id&&!ids.includes(id)),
-       excluded_component_ids:[...new Set([...(doc.excluded_component_ids||[]),...ids])],
+       component_order:doc.component_order?.filter(id=>id!==selectedComponent.id),
+       excluded_component_ids:[...new Set([...(doc.excluded_component_ids||[]),selectedComponent.id])],
       });
       setExpandedPrep(null);
      }}>從本食譜移除配件</button>}
