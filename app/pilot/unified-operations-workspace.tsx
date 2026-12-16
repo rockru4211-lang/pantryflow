@@ -192,7 +192,13 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
    const bound=bySource.get(linkData?.links[meta.row.product_id]?.source??-1);
    const name=bound?.item_name||receipt.name||row.values.receipt_name||row.values.name;
    const values=bound&&meta.row.unit_price==null?linkedCost(row.values,bound,!!row.locked||row.state!=='LIVE'):row.values;
+   const purchase=meta.row.price_purchase||meta.row.inventory_cost_quote?.purchase;
+   const evidence=purchase&&purchase.quantity>0&&Number.isFinite(purchase.amount)&&purchase.unit?.trim()?purchase:null;
+   const pack=values.catalog_basis?bound:undefined;
+   const receiptPrice=pack?.listed_price??(evidence?evidence.amount/evidence.quantity:null);
    return {...row,values:{...values,official_name:name,
+    receipt_price:receiptPrice==null?values.purchase_price||values.price:String(receiptPrice),
+    receipt_unit:pack?.purchase_unit||evidence?.unit||values.price_unit||values.unit,
     code:bound?.item_code||'',legacy_code:code,product_spec:meta.catalog?.specification||'',
     catalog_price:bound?.listed_price!=null?'NT$ '+bound.listed_price+'／'+(bound.purchase_unit||'待補單位'):'',
     inventory_spec:bound?.specification||receipt.spec||row.values.inventory_spec,
@@ -257,7 +263,7 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
    if(row&&inventoryBackoffice&&values.code){
     const name=values.official_name||row.name;
     if(values.catalog_basis)return {...row,name,unit_price:sheetNumber(values.price),amount:sheetNumber(values.amount),
-     price_purchase:null,review_note:'',catalogStatus:values.price_pending==='conversion'?'待換算':values.price_source};
+     price_purchase:values.receipt_unit&&values.receipt_price?{amount:Number(values.receipt_price),quantity:1,unit:values.receipt_unit}:null,review_note:'',catalogStatus:values.price_pending==='conversion'?'待換算':values.price_source};
     return {...row,name};
    }
    return row??{

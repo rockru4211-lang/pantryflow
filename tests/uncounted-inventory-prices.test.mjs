@@ -180,6 +180,15 @@ test('a stored CP link fills only open missing costs, including a zero count, wi
  assert.equal(filled.values.price,'50');
  assert.equal(filled.values.amount,'0');
  assert.equal(filled.values.catalog_date,'2026-11-03');
+ const bulk=await read({unit:'克',unit_price:0.5,current_quantity:100,amount:50,price_purchase:{amount:1000,quantity:2,unit:'公斤'}});
+ assert.equal(bulk.values.receipt_price,'500');
+ assert.equal(bulk.values.receipt_unit,'公斤');
+ assert.equal(bulk.values.amount,'50');
+ const converted=await read({unit:'克',current_quantity:25},{links:{...links,items:[{...links.items[0],cost_amount:100,cost_unit:'克'}]}});
+ assert.equal(converted.values.receipt_price,'50');
+ assert.equal(converted.values.receipt_unit,'罐');
+ assert.equal(converted.values.price,'0.5');
+ assert.equal(converted.values.amount,'12.5');
  assert.equal(filled.meta.row.unit_price,null);
  assert.equal((await read({current_quantity:3})).values.amount,'150');
  assert.equal((await read({unit_price:0})).values.price,'0');

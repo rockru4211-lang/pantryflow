@@ -44,7 +44,7 @@ export default function OperationsSheet(p:SheetProps){
  const [sort,setSort]=useState<{key:ReceiptSheetSortKey;direction:'asc'|'desc'}>({key:'date',direction:'desc'});
  function sortHeading(c:SheetColumn){
   const sortable=receiptSorting&&['date','supplier','name'].includes(c.key),active=sortable&&sort.key===c.key;
-  const inventoryLabels:Record<string,string>={code:'品號',name:'貨單品名',quantity:'期末庫存',purchase_price:'單位成本'};
+  const inventoryLabels:Record<string,string>={code:'品號',name:'貨單品名',quantity:'期末庫存',purchase_price:'進價'};
   const label=desktopInventoryReading?inventoryLabels[c.key]||c.label
    :p.inventoryLayout&&editing&&c.key==='purchase_price'?'計價單價':c.label;
   return <th key={c.key} data-column={c.key} aria-sort={sortable?(active?(sort.direction==='asc'?'ascending':'descending'):'none'):undefined}>{combineQuantityUnit&&c.key==='quantity'?'數量／單位':receiptSorting?({category:'品項分類',review_status:'核對'} as Record<string,string>)[c.key]||label:label}{!p.compactDetails&&!p.inventoryLayout&&!receiptSorting&&['purchase_price','price_unit','amount'].includes(c.key)&&<small className="sheet-column-hint">{c.key==='amount'?'自動計算':'自動帶入'}</small>}</th>;
@@ -243,7 +243,11 @@ export default function OperationsSheet(p:SheetProps){
    </>:'—';
    if(col.key==='purchase_price'){
     const conversion=pendingConversion(row);
-    if(price?.trim()&&!conversion)return Number(price).toLocaleString('zh-TW',{maximumFractionDigits:8});
+    if(price?.trim()&&!conversion){
+     const purchaseUnit=measureUnit(row.values.receipt_unit||unit);
+     const raw=row.values.receipt_price||price;
+     return <>{Number(raw).toLocaleString('zh-TW',{maximumFractionDigits:8})}{purchaseUnit&&purchaseUnit!==measureUnit(unit)&&<span className="inventory-result-unit">／{purchaseUnit}</span>}</>;
+    }
     if(row.values.code&&!row.locked&&p.inventoryLinks?.pending)return '讀取進價中…';
     const status=conversion?(row.values.catalog_basis?'待換算':'單位待核'):'待補價';
     const purchase=original_purchase||price_source?.split(' · 原進價 ')[1];
@@ -410,7 +414,7 @@ export default function OperationsSheet(p:SheetProps){
     <tr className={row.fresh?'sheet-new':''}>
      {showSelection&&<td data-column="selection"><input type="checkbox" aria-label={`選取 ${row.values.name||row.id}`} disabled={row.locked||busy} checked={selected.includes(row.id)} onChange={e=>setSelected(old=>e.target.checked?[...new Set([...old,row.id])]:old.filter(id=>id!==row.id))}/></td>}
      {mainColumns.map(col=><td key={col.key} data-column={col.key} title={desktopInventoryReading&&col.key==='purchase_price'&&row.values.price?.trim()
-      ?[row.values.unit&&`每${row.values.unit}`,row.values.price_source].filter(Boolean).join(' · ')
+      ?[(row.values.receipt_unit||row.values.unit)&&`每${row.values.receipt_unit||row.values.unit}`,row.values.price_source].filter(Boolean).join(' · ')
       :col.key==='purchase_price'||col.key==='price_unit'?row.values.price_source:desktopInventoryReading&&col.key==='name'?row.values.official_name||row.values.name:
       (receiptSorting||p.inventoryLayout)&&['name','supplier','note'].includes(col.key)?col.display?.(row)||row.values[col.key]:undefined}>{mainCell(row,col)}</td>)}
      {p.onSource&&<td data-column="source">{sourceButton(row)}</td>}
