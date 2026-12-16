@@ -32,3 +32,14 @@ export function linkPrice(i:InventoryItem,unit:string){
  if(from===u)return amount;
  return a&&b&&a[0]===b[0]?amount*b[1]/a[1]:null;
 }
+
+// Keep an already loaded quote only when the same catalog pack is still active.
+export function mergeInventoryPrices(index:InventoryItem[],priced:InventoryItem[]=[]){
+ const byId=new Map(priced.map(item=>[item.source_row,item]));
+ return index.map(item=>{
+  const old=byId.get(item.source_row);
+  if(!old||old.archived||old.item_code!==item.item_code||old.specification!==item.specification||
+    old.purchase_unit!==item.purchase_unit||old.supplier_name!==item.supplier_name)return item;
+  return {...old,...item,listed_price:old.listed_price,store_alias:item.store_alias||old.store_alias};
+ });
+}
