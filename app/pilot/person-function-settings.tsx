@@ -91,7 +91,7 @@ export default function PersonFunctionSettings({person,stores,storeId,management
     {person&&<div className="person-profile-heading"><span className="partner-avatar">{person.display_name.trim().slice(0,1)}</span><strong>{person.display_name}</strong></div>}
     {person&&initialMode==='edit'&&<PersonOnboardingPermissions userId={person.user_id} disabled={busy} grant={onboarding} onChange={setOnboarding}/>}
     {person&&initialMode==='edit'&&<fieldset className="people-access onboarding-permissions">
-      <strong>雇主代表簽署</strong>
+      <strong>報到負責人</strong>
       {signStatus!=='ready'&&<label className="function-option"><input type="checkbox" disabled/><small role="status">{signStatus==='loading'?'正在讀取簽署權限…':signStatus==='error'?'讀取失敗，請重新開啟人員設定。':'請由公司擁有者或該店其他管理主管設定，主管無法自行授權。'}</small></label>}
       {signStatus==='ready'&&<>
         {sign.filter(row=>row.prior||draft.stores[row.id]==='EDIT').map(row=><label key={row.id} className="function-option">
