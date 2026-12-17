@@ -191,7 +191,12 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  if(store.role==='STAFF')return <p role="alert">請使用主管或行政帳號查看食材價格。</p>;
  return <div className="recipe-workspace ingredient-prices-workspace"><div className={tab==='prices'?'price-hub-reading':undefined}>
  <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);if(sharedStore&&id!=='codes')void loadBaseline();void reload().catch(()=>{});}}>{label}</button>)}</div>
- <header className="price-hub-heading"><h1>{tab==='changes'&&sharedStore?'價格漲跌':'食材價格表'} {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1> {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
+ <header className="price-hub-heading">
+  {sharedStore&&tab==='prices'?<div className="shared-price-title">
+   <div><h1>百花猿食材價格表</h1><span>BeApe × Gras</span></div>
+   <p>兩店共用料號、品名、規格及進價，進貨、庫存與盤點分店管理。</p>
+  </div>:<h1>{tab==='changes'&&sharedStore?'價格漲跌':'食材價格表'} {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1>}
+  {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
   <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void loadBaseline();}}>歷史紀錄</button>
  </nav>}

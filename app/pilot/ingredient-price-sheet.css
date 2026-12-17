@@ -243,3 +243,13 @@
  .recipe-modal.ingredient-supplier-review{inset:0 0 0 auto;margin:auto 0;max-height:100dvh;height:100dvh;border-radius:12px 0 0 12px}
  .ingredient-supplier-review::backdrop{background:transparent}
 }
+
+.price-hub-heading .shared-price-title{min-width:0;max-width:100%}
+.shared-price-title>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.shared-price-title>div>span{background:#f1e7db;color:#593c2d;border-radius:6px;padding:5px 11px;font-size:14px;font-weight:500;line-height:1.35;white-space:nowrap}
+.price-hub-heading .shared-price-title p{font-size:14px;line-height:1.55;color:var(--beape-muted,#70655c);margin:6px 0 0;text-wrap:pretty}
+@media(max-width:700px){
+ .price-hub-heading .shared-price-title{flex-basis:100%}
+ .price-hub-heading .shared-price-title>div>span{font-size:13px;padding:4px 8px}
+ .price-hub-heading .shared-price-title p{font-size:13px}
+}

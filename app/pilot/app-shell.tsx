@@ -167,7 +167,7 @@ export function FormalAppShell({
     { view: "waste", label: "廢棄" },
     { view: "suppliers", label: "供應商" },
     { view: "recipes", label: "食譜成本" },
-    { view: "ingredient-prices", label: "食材價格表" },
+    { view: "ingredient-prices", label: ["BeApe", "Gras"].includes(storeName) ? "百花猿食材價格表" : "食材價格表" },
     { view: "margin-review", label: "毛利檢討・待開發" },
     { view: "equipment", label: "設備維修" },
     { view: "purchase-notes", label: "待購事項" },
