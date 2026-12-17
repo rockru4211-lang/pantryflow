@@ -44,19 +44,48 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  const [supplyRow,showSupply]=useState<number>();
  const [tab,setTab]=useState<string>(initialTab);
  const [priceView,setPriceView]=useState<'current'|'history'>('current');
- const [baseline,setBaseline]=useState<PurchaseBaselineRow[]|null>();
- const [baselineError,setBaselineError]=useState(false);
+ const [baseline,commitBaseline]=useState<PurchaseBaselineRow[]|null>();
+ const [baselineError,setBaselineError]=useState('');
+ const mounted=useRef(false),lastAttempt=useRef(0);
+ const version=useRef(0),freshAt=useRef(0);
+ const setBaseline=useCallback((value:Parameters<typeof commitBaseline>[0])=>{
+  version.current++;
+  freshAt.current=Date.now();
+  commitBaseline(value);
+  setBaselineError('');
+ },[]);
  const sharedStore=store.business_type==='SINGLE_RESTAURANT'&&['BeApe','Gras'].includes(store.name);
- const loadBaseline=useCallback(async()=>{
-  try{
-   const result=await operationDeadline(signal=>supabase.rpc('get_purchase_catalog_baseline' as never,{
-    p_store_id:store.id,
-   } as never).abortSignal(signal));
-   if(result.error)throw result.error;
-   setBaseline(result.data as PurchaseBaselineRow[]|null);
-   setBaselineError(false);
-  }catch{setBaselineError(true);}
- },[store.id]);
+ const readBaseline=useCallback(async()=>{
+  const revision=version.current;
+  setBaselineError('');
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const result=await operationDeadline(signal=>supabase.rpc('get_purchase_catalog_baseline' as never,{
+     p_store_id:store.id,
+    } as never).abortSignal(signal));
+    if(result.error)throw priceReadError(result.error,result.status);
+    if(!Array.isArray(result.data))throw new PriceReadError('unavailable');
+    if(mounted.current&&version.current===revision)setBaseline(result.data as PurchaseBaselineRow[]);
+    return;
+   }catch(e){
+    if(!mounted.current||version.current!==revision)return;
+    const issue=e instanceof PriceReadError?e:priceReadError(e);
+    if(!attempt&&(issue.issue==='timeout'||issue.issue==='connection')){
+     await new Promise(resolve=>window.setTimeout(resolve,800));
+     if(!mounted.current||version.current!==revision)return;
+     continue;
+    }
+    if(issue.issue==='access')commitBaseline(undefined);
+    freshAt.current=0;
+    setBaselineError(issue.message);
+    return;
+   }
+  }
+ },[store.id,setBaseline]);
+ // The coalescer only stores the callback. It reads refs when an event starts the request.
+ // eslint-disable-next-line react-hooks/refs
+ const loadBaseline=useMemo(()=>coalescedRead(readBaseline),[readBaseline]);
+ const refreshIfStale=useCallback(()=>{if(Date.now()-freshAt.current>=30000)void loadBaseline();},[loadBaseline]);
  const hasBaseline=Array.isArray(baseline);
  const activeBaseline=(baseline??[]).filter(row=>/^CP-\d+$/.test(row.item_code||''));
  async function saveBaseline(row:PurchaseBaselineRow,action:BaselineAction,values:Record<string,string|number|null>={}){
@@ -86,7 +115,6 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  const [supplierProfiles,setSupplierProfiles]=useState<PriceSupplierProfile[]>([]);
  const [countDisplay,setCountDisplay]=useState<ReadonlyMap<string,CountDisplay>>();
  const cloudDraft=useMemo(()=>({read:async()=>{const {data,error}=await supabase.rpc('baihuayuan_sheet_draft' as never,{p_store_id:store.id,p_scope:'ingredient',p_month:'all'} as never);if(error)throw error;const d=data as unknown as {token:string;rows:[string,PriceSheetEdit][]}|null;return d?{token:d.token,edits:Object.fromEntries(d.rows)}:null;},save:async(edits:Record<string,PriceSheetEdit>,expected:string|null,token:string)=>{const {data,error}=await supabase.rpc('baihuayuan_sheet_draft' as never,{p_store_id:store.id,p_scope:'ingredient',p_month:'all',p_action:'save',p_rows:Object.entries(edits),p_expected:expected,p_token:token} as never);if(error)throw error;return data as unknown as {token:string};}}),[store.id]);
- const mounted=useRef(false),lastAttempt=useRef(0);
  const rpc=useCallback(async(action:string,payload:Record<string,unknown>={},request:string|null=null)=>{const {data,error}=await supabase.rpc('baihuayuan_ingredient_prices' as never,{p_store_id:store.id,p_action:action,p_data:payload,p_request_id:request} as never);if(error)throw error;return data;},[store.id]);
  const readLatest=useCallback(async()=>{
   lastAttempt.current=Date.now();
@@ -119,11 +147,14 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   void supabase.auth.getUser().then(({data})=>{if(mounted.current)setUser(data.user?.id||'');});
   if(store.role==='STAFF')return()=>{mounted.current=false;};
   const refresh=()=>{if(document.visibilityState==='visible'&&Date.now()-lastAttempt.current>=30000)void reload().catch(()=>{});};
-  void reload().catch(()=>{});
+  if(!sharedStore)void reload().catch(()=>{});
   window.addEventListener('focus',refresh);
   const timer=setInterval(refresh,60000);
   return()=>{mounted.current=false;window.removeEventListener('focus',refresh);clearInterval(timer);};
- },[reload,store.role]);
+ },[reload,store.role,sharedStore]);
+ useEffect(()=>{
+  if(sharedStore&&hasBaseline&&store.role!=='STAFF')void reload().catch(()=>{});
+ },[sharedStore,hasBaseline,store.role,reload]);
  useEffect(()=>{
   if(!sharedStore||store.role==='STAFF')return;
   const timer=window.setTimeout(()=>void loadBaseline(),0);
@@ -190,15 +221,15 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
  const selected=activeBaseline.find(r=>r.source_row===supplyRow);
  if(store.role==='STAFF')return <p role="alert">請使用主管或行政帳號查看食材價格。</p>;
  return <div className="recipe-workspace ingredient-prices-workspace"><div className={tab==='prices'?'price-hub-reading':undefined}>
- <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);if(sharedStore&&id!=='codes')void loadBaseline();void reload().catch(()=>{});}}>{label}</button>)}</div>
+ <div className="code-tabs" role="tablist" aria-label="食材價格表功能">{[['prices','食材價格'],['changes','價格漲跌']].map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} onClick={()=>{setTab(id);if(sharedStore)refreshIfStale();else void reload().catch(()=>{});}}>{label}</button>)}</div>
  <header className="price-hub-heading">
   {sharedStore&&tab==='prices'?<div className="shared-price-title">
    <div><h1>百花猿食材價格表</h1><span>BeApe × Gras</span></div>
    <p>兩店共用料號、品名、規格及進價，進貨、庫存與盤點分店管理。</p>
   </div>:<h1>{tab==='changes'&&sharedStore?'價格漲跌':'食材價格表'} {tab==='prices'&&hasBaseline&&<small className="sheet-count">{new Set(activeBaseline.filter(r=>!r.archived).map(r=>r.pack_code||r.item_code||r.source_row)).size} 項使用中</small>}</h1>}
   {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
-  <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
-  <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void loadBaseline();}}>歷史紀錄</button>
+  <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');refreshIfStale();}}>使用中</button>
+  <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');refreshIfStale();}}>歷史紀錄</button>
  </nav>}
  {tab==='prices'&&<RecipeRowMenu label="食材價格表更多操作"><button type="button" onClick={()=>setTab('codes')}>跨店品項核對</button></RecipeRowMenu>}
  <button className="recipe-back" onClick={tab==='codes'?()=>setTab('prices'):onBack}><ArrowLeft size={16}/>{tab==='codes'?'返回食材價格':'返回首頁'}</button></header>
@@ -210,9 +241,9 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   onReview={(start,end,review)=>setBaseline(prev=>prev?.map(item=>({...item,
    purchase_history:item.purchase_history?.map(p=>p.token===end?{...p,reviews:{...p.reviews,[start]:review}}:p)
   }))??prev)}/>}
- {tab==='changes'&&sharedStore&&hasBaseline&&baselineError&&<p role="alert">最新進價讀取失敗，仍顯示上次資料。<button onClick={()=>void loadBaseline()}>重試</button></p>}
+ {(tab==='changes'||tab==='prices')&&sharedStore&&hasBaseline&&baselineError&&<p role="alert">{baselineError}目前顯示上次讀取的資料。<button onClick={()=>void loadBaseline()}>重試</button></p>}
  {tab==='changes'&&!sharedStore&&loaded&&<PriceChanges data={catalog} codes={supply?.display}/>}
- {(tab==='prices'||tab==='changes')&&sharedStore&&!hasBaseline&&<p role="status">{baselineError?'共用清單讀取失敗。':'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
+ {(tab==='prices'||tab==='changes')&&sharedStore&&!hasBaseline&&<p role="status">{baselineError||'讀取共用清單…'}{baselineError&&<button type="button" onClick={()=>void loadBaseline()}>重新讀取</button>}</p>}
 
  {tab==='prices'&&hasBaseline&&priceView==='current'&&<PurchaseBaselineTable onSupply={supply?showSupply:undefined} stopped={supply?.stopped} storeId={store.id} onCatalog={setBaseline} rows={activeBaseline} storeName={store.name} save={saveBaseline} create={baseline.some(row=>row.can_manage)?createBaseline:undefined} saveUnits={async changes=>{
  const result=await operationDeadline(signal=>supabase.rpc('save_catalog_units' as never,{p_store_id:store.id,p_changes:changes} as never).abortSignal(signal));
