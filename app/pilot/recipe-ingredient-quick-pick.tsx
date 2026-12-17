@@ -43,15 +43,22 @@ export default function RecipeIngredientQuickPick({preparations=[],choosePrep,cr
  const optionByCode=new Map(options.map(item=>[item.ingredient_code,item]));
  const rowByCode=new Map<string,Row>();
  const choices:RecipeIngredientOption[]=!storeId?options.filter(item=>/^CP-\d+$/.test(item.ingredient_code||'')):rows.flatMap(row=>{
-  const code=row.item_code;
+  const code=row.pack_code||row.item_code;
+  if(row.pack_parent&&row.pack_parent!==row.source_row)return [];
+  const packs=row.pack_code?rows.filter(x=>!x.archived&&x.pack_code===code):[];
+  const best=packs.filter(x=>x.listed_price!=null&&x.pack_count).sort((a,b)=>(b.listed_purchase_date||'').localeCompare(a.listed_purchase_date||''))[0];
+  if(best?.pack_count&&best.pack_unit&&best.listed_price!=null){
+   row={...row,purchase_unit:best.pack_unit,listed_price:best.listed_price/best.pack_count,
+    cost_amount:best.cost_amount?best.cost_amount/best.pack_count:null,cost_unit:best.cost_unit,unit_cost:best.unit_cost};
+  }
   if(row.archived||!code||!/^CP-\d+$/.test(code)||rowByCode.has(code))return [];
   rowByCode.set(code,row);
   const linked=optionByCode.get(code);
   return [{
    ...linked,key:linked?.ingredient_id?linked.key:`catalog:${row.source_row}`,
-   name:titleOf(row),ingredient_code:code,unit:row.purchase_unit||linked?.unit||'',
+   name:row.pack_name||titleOf(row),ingredient_code:code,unit:row.purchase_unit||linked?.unit||'',
    pending:row.listed_price==null,
-   aliases:[row.item_name,row.store_alias||'',row.specification,...aliases(row),...(linked?.aliases||[])],
+   aliases:[row.item_name,...packs.flatMap(p=>[p.item_code||"",p.item_name]),row.store_alias||'',row.specification,...aliases(row),...(linked?.aliases||[])],
   }];
  });
  const results=choices.filter(item=>[item.name,item.ingredient_code||'',...(item.aliases||[])].some(value=>recipeIngredientNameKey(value).includes(term))).slice(0,20);

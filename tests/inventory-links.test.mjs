@@ -37,3 +37,11 @@ test('linked pricing converts quantities, distinguishes missing from free, and c
  assert.equal(linkedCost(row,{...item,archived:true},false),row);
  assert.equal(linkedCost({...row,unit:'瓶'},item,false).amount,'');
 });
+test('pack lookup preserves secondary code and newest unit quote',()=>{
+ const a={...item,pack_code:item.item_code,pack_parent:1,pack_count:12,pack_unit:'瓶',purchase_unit:'箱',listed_price:1200,listed_purchase_date:'2026-09-01'};
+ const b={...a,item_code:'CP-0002',source_row:2,pack_count:6,purchase_unit:'組',listed_price:660,listed_purchase_date:'2026-10-01'};
+ for(const q of ['','CP-0002','CP-0001']){
+  const rows=findInventoryItems({peers:[],items:[a,b]},q,'','','','');
+  assert.equal(rows.length,1);assert.equal(linkPrice(rows[0].item,'瓶'),110);
+ }
+});

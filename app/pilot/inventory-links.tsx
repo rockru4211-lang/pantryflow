@@ -64,7 +64,7 @@ export function useInventoryLinks(store:string,revision:number,ready:boolean){
  return {data:active?.data,error:active?.error,pending,retry:()=>refresh(x=>x+1),save};
 }
 export type LinkControl=ReturnType<typeof useInventoryLinks>;
-const describe=(i:InventoryItem)=>[i.supplier_name,i.specification,i.listed_price==null?'待補進價':'NT$ '+i.listed_price+'／'+(i.purchase_unit||'待補單位')].filter(Boolean).join(' · ');
+const describe=(i:InventoryItem)=>[i.supplier_name,i.specification,i.pack_count&&i.listed_price!=null?'每'+i.pack_unit+' NT$ '+(i.listed_price/i.pack_count).toFixed(2):'',i.listed_price==null?'待補進價':'NT$ '+i.listed_price+'／'+(i.purchase_unit||'待補單位')].filter(Boolean).join(' · ');
 export function InventoryLinkDialog({row,control,next,onClose}:{row:SheetRow;control:LinkControl;next?:()=>void;onClose:()=>void}){
  const {name,unit,zone,supplier,inventory_spec}=row.values;
  const product=productId(row),data=control.data!;
@@ -92,13 +92,13 @@ export function InventoryLinkDialog({row,control,next,onClose}:{row:SheetRow;con
  return <WorkspaceEditDialog title="對應食材價格表" side busy={busy} onClose={onClose}>
   <div className="stock-link">
    <strong>{name}</strong><small>{[zone,'盤點單位 '+unit,inventory_spec].filter(Boolean).join(' · ')}</small>
-   {prior&&<p>原配對　{current?current.item_code+' '+current.item_name:'品項已停用'}</p>}
+   {prior&&<p>原配對　{current?(current.pack_code||current.item_code)+' '+current.item_name:'品項已停用'}</p>}
    {control.pending&&<small role="status">進價讀取中，可先配對品號。</small>}
    {!creating&&!choice&&<>
     <input type="search" data-initial-focus aria-label="對應食材" placeholder="輸入品名、品號或供應商" value={query} onChange={e=>setQuery(e.target.value)}/>
     <div className="stock-results">{list.slice(0,60).map(({item,recommended})=>
      <button type="button" key={item.source_row} onClick={()=>{choose(item);fail('');}}>
-      <b>{item.item_name}</b>　{item.item_code}{recommended&&' · 他店已配對'}<small>{describe(item)}</small>
+      <b>{item.pack_name||item.item_name}</b>　{item.pack_code||item.item_code}{recommended&&' · 他店已配對'}<small>{describe(item)}</small>
      </button>)}
      {!list.length&&<p>找不到符合的食材</p>}{list.length>60&&<small>顯示前 60 筆，請輸入更多關鍵字。</small>}
     </div>
@@ -108,7 +108,7 @@ export function InventoryLinkDialog({row,control,next,onClose}:{row:SheetRow;con
     {(['item_name','supplier_name','specification','purchase_unit'] as const).map((k,i)=><label key={k}>{['貨單品名','供應商','規格','進貨單位'][i]}<input disabled={busy} value={draft[k]} onChange={e=>edit({...draft,[k]:e.target.value})}/></label>)}
     <label>分類<select disabled={busy} value={draft.category} onChange={e=>edit({...draft,category:e.target.value})}>{['食材','酒水','耗材'].map(c=><option key={c}>{c}</option>)}</select></label>
    </>}
-   {choice&&<div><b>{choice.item_code}　{choice.item_name}</b><small>{describe(selected||choice)}</small>
+   {choice&&<div><b>{choice.pack_code||choice.item_code}　{choice.item_name}</b><small>{describe(selected||choice)}</small>
     <p>{price==null?selected?.listed_price==null?'待補進價':'盤點單位待換算':'換算單價 NT$ '+price.toLocaleString('zh-TW',{maximumFractionDigits:8})+'／'+unit}</p></div>}
    {(choice||draft)&&<><small>配對會跨月沿用，保留盤點名稱、數量與原盤點金額。</small>
     <div><button className="sheet-button" disabled={busy} onClick={()=>{choose(undefined);edit(undefined);fail('');}}>回搜尋</button>{' '}

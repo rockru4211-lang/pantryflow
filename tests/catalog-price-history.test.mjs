@@ -45,3 +45,12 @@ test('discount evidence does not mute an increase until the matching pair is rev
  assert.equal(reviewFor(a,{...b,reviews:{a:{reason:'廠商調漲'}}}).quiet,false);
  assert.equal(read([item([a,reviewed])])[0].percent,25);
 });
+test('compare package prices per piece without cent noise',()=>{
+ const pack={pack_code:'CP-0001',pack_unit:'瓶',pack_name:'測試'};
+ const a={...item([point('2026-10-01',1200.01)],'CP-0001'),...pack,pack_count:12};
+ const b={...item([point('2026-11-01',600.01)],'CP-0002'),...pack,pack_count:6};
+ assert.deepEqual(read([a,b]),[]);
+ b.purchase_history.push(point('2026-12-01',660));
+ const [row]=read([a,b],'','CP-0002');
+ assert.equal(row.delta,10);assert.equal(row.unit,'瓶');assert.equal(row.code,pack.pack_code);
+});

@@ -2,7 +2,7 @@ import {measureUnit} from './measure-unit.ts';
 
 export type PriceReview={reason:string;note:string;revision:number};
 export type PurchasePoint={quantity?:number;amount?:number;token?:string;batch?:string;base?:number;reviews?:Record<string,PriceReview>;date:string;price:number;store:string;supplier:string;live:boolean};
-type Item={item_code?:string|null;item_name:string;display_name?:string|null;purchase_unit:string;specification:string;supplier_name:string;archived?:boolean;purchase_history?:PurchasePoint[]};
+type Item={pack_code?:string;pack_unit?:string;pack_name?:string;pack_count?:number;item_code?:string|null;item_name:string;display_name?:string|null;purchase_unit:string;specification:string;supplier_name:string;archived?:boolean;purchase_history?:PurchasePoint[]};
 export type Period='month'|'3'|'6'|'custom';
 export function priceRange(today:string,period:Exclude<Period,'custom'>){
  const [year,month,day]=today.split('-').map(Number);
@@ -15,9 +15,27 @@ function compare(price:number,start:number){
  const delta=Math.round((price-start)*10000)/10000;
  return {delta,percent:delta/start*100,alert:Math.round(delta*10000)*10>Math.round(start*10000)};
 }
+function comparablePacks(items:Item[]){
+ const groups=new Map<string,Item>();
+ const result:Item[]=[];
+ for(const item of items){
+  const count=item.pack_count;
+  if(!item.pack_code||!count||!item.pack_unit||item.archived){result.push(item);continue;}
+  const id=JSON.stringify([item.pack_code,key(item.supplier_name),item.pack_unit]);
+  let group=groups.get(id);
+  if(!group){
+   group={...item,item_code:item.pack_code,display_name:item.pack_name||item.item_name,purchase_unit:item.pack_unit,purchase_history:[]};
+   groups.set(id,group);result.push(group);
+  }
+  group.item_name+=' '+item.item_code+' '+item.item_name;
+  const each=(v:number)=>Number((v/count).toFixed(2));
+  for(const p of item.purchase_history||[])group.purchase_history!.push({...p,price:each(p.price),base:p.base==null?undefined:each(p.base)});
+ }
+ return result;
+}
 export function catalogChanges(items:Item[],from:string,to:string,store:string,search:string,direction:string,sort:string,wine=false){
  if(!from||!to||from>to)return [];
- return items.flatMap(item=>{
+ return comparablePacks(items).flatMap(item=>{
   if(item.archived||!item.item_code?.match(/^CP-\d+$/))return [];
   const groups=new Map<string,PurchasePoint[]>();
   for(const p of item.purchase_history||[]){

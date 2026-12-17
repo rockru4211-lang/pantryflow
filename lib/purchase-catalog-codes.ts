@@ -1,4 +1,5 @@
 export type PurchaseCatalogCodeRow={
+ pack_code?:string;pack_name?:string;
  item_code?:string|null;
  legacy_item_code?:string|null;
  item_name:string;
@@ -11,10 +12,10 @@ export function activePurchaseCatalogCodes(rows:PurchaseCatalogCodeRow[]){
  const result:Record<string,PurchaseCatalogCode>=Object.create(null);
  const ambiguous=new Set<string>();
  for(const row of rows){
-  const {item_code:code,legacy_item_code:legacy}=row;
+  const code=row.pack_code||row.item_code,legacy=row.legacy_item_code;
   if(row.archived||!code||!/^CP-\d+$/.test(code)||!legacy)continue;
   if(result[legacy]&&result[legacy].code!==code)ambiguous.add(legacy);
-  result[legacy]={code,name:row.item_name};
+  result[legacy]={code,name:row.pack_name||row.item_name};
  }
  for(const legacy of ambiguous)delete result[legacy];
  return result;

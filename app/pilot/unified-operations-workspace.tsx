@@ -1,6 +1,6 @@
 'use client';
 import {useInventoryLinks} from './inventory-links';
-import {currentItem,linkedCost} from '@/lib/inventory-links';
+import {currentItem,linkedCost,newestInventoryPack} from '@/lib/inventory-links';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {operationRecordStatus} from '@/lib/operation-integrity';
 import {formatPurchaseSpecification,validatePurchaseSpecification} from '@/lib/purchase-specification';
@@ -189,8 +189,10 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
    if(!meta?.row)return row;
    const code=row.values.code;
    const receipt=stockReceiptDisplay(meta.row,code,undefined,stockReceipts,meta.supplierNames||[row.values.supplier]);
-   const bound=bySource.get(linkData?.links[meta.row.product_id]?.source??-1);
-   const name=bound?.item_name||receipt.name||row.values.receipt_name||row.values.name;
+   const linked=bySource.get(linkData?.links[meta.row.product_id]?.source??-1);
+   const bound=linked?.pack_code&&linked.pack_unit===row.values.unit?
+    newestInventoryPack([...bySource.values()].filter(x=>x.pack_code===linked.pack_code)):linked;
+   const name=bound?.pack_name||bound?.item_name||receipt.name||row.values.receipt_name||row.values.name;
    const values=bound&&meta.row.unit_price==null?linkedCost(row.values,bound,!!row.locked||row.state!=='LIVE'):row.values;
    const purchase=meta.row.price_purchase||meta.row.inventory_cost_quote?.purchase;
    const evidence=purchase&&purchase.quantity>0&&Number.isFinite(purchase.amount)&&purchase.unit?.trim()?purchase:null;
@@ -199,7 +201,7 @@ export default function UnifiedOperationsWorkspace({userId,kind,store,registerLe
    return {...row,values:{...values,official_name:name,
     receipt_price:receiptPrice==null?values.purchase_price||values.price:String(receiptPrice),
     receipt_unit:pack?.purchase_unit||evidence?.unit||values.price_unit||values.unit,
-    code:bound?.item_code||'',legacy_code:code,product_spec:meta.catalog?.specification||'',
+    code:bound?.pack_code||bound?.item_code||'',legacy_code:code,product_spec:meta.catalog?.specification||'',
     catalog_price:bound?.listed_price!=null?'NT$ '+bound.listed_price+'／'+(bound.purchase_unit||'待補單位'):'',
     inventory_spec:bound?.specification||receipt.spec||row.values.inventory_spec,
     inventory_category:stockCategory(row.values.category,row.values.zone?.split('、').filter(Boolean),name),

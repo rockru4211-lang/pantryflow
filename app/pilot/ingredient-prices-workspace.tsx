@@ -195,7 +195,7 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   {sharedStore&&tab==='prices'?<div className="shared-price-title">
    <div><h1>百花猿食材價格表</h1><span>BeApe × Gras</span></div>
    <p>兩店共用料號、品名、規格及進價，進貨、庫存與盤點分店管理。</p>
-  </div>:<h1>{tab==='changes'&&sharedStore?'價格漲跌':'食材價格表'} {tab==='prices'&&hasBaseline&&<small className="sheet-count">{activeBaseline.filter(r=>!r.archived).length} 項使用中</small>}</h1>}
+  </div>:<h1>{tab==='changes'&&sharedStore?'價格漲跌':'食材價格表'} {tab==='prices'&&hasBaseline&&<small className="sheet-count">{new Set(activeBaseline.filter(r=>!r.archived).map(r=>r.pack_code||r.item_code||r.source_row)).size} 項使用中</small>}</h1>}
   {tab==='prices'&&hasBaseline&&<nav className="price-sheet-tabs" aria-label="共用價格表範圍">
   <button type="button" aria-pressed={priceView==='current'} onClick={()=>{setPriceView('current');void loadBaseline();}}>使用中</button>
   <button type="button" aria-pressed={priceView==='history'} onClick={()=>{setPriceView('history');void loadBaseline();}}>歷史紀錄</button>
