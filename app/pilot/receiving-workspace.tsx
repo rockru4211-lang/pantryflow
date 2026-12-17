@@ -275,7 +275,7 @@ function ReceivingWorkspace({
     const inboxTask=inboxPage?Promise.all([read("get_baihuayuan_receipt_inbox"),read("get_baihuayuan_record_flags")]).then(([response,flags])=>{
       const rows=receiptReadRows<ReceiptInboxRow>(response),nextFlags=receiptReadRows<RecordFlag>(flags);
       if(current()){setInbox(rows);setRecordFlags(Object.fromEntries(nextFlags.map(flag=>[flag.entity_id,flag])));setInboxError("");}
-    }).catch(error=>{if(current()){setInbox([]);setInboxError('貨單管理未能讀取。'+receiptReadError(error));}}):Promise.resolve();
+    }).catch(error=>{if(current()){if(!background)setInbox([]);setInboxError('貨單管理未能讀取。'+receiptReadError(error));}}):Promise.resolve();
     const progressTask=inboxPage?readScopedReceiptAccounts(storeId,controller.signal,'','','ALL').then(accounts=>{
       if(current()){setEntryProgress(Object.fromEntries(accounts.map(a=>[a.batch_id,{categories:a.receipt_categories||[],documentType:a.receipt_entry_metadata?.equipment?.kind||(a.receipt_entry_metadata?.nature?"n:"+a.receipt_entry_metadata.nature:undefined),hasDetails:!!a.receipt_entry_metadata?.equipment?.name.trim()||a.lines.some(l=>!!l.product_name.trim()),saved:a.edit_revision>0,reviewCompleted:a.review_completed===true,financeSent:receiptFinanceSent(a),checked:a.status==='CHECKED',received:!!a.received_at||a.receipt_status==='COMPLETED',missingPrices:receiptMissingPrices(a.lines),missingDetails:!!receiptReceiveError(reviewDraft(a))}])));setEntryProgressError('');}
     }).catch(()=>{if(current()){setEntryProgress({});setEntryProgressError('待補狀態暫時無法讀取，仍可開啟貨單查看。');}}):Promise.resolve();
@@ -301,8 +301,14 @@ function ReceivingWorkspace({
     let active=true;const counter=readSequence,flight=readFlight;
     const run=(background=true)=>refresh(background).catch(e=>{if(active&&e?.message!=='RECEIPT_READ_CANCELLED')setReadError('貨單內容未能讀取。'+receiptReadError(e));});
     void run(false);
-    const timer=setInterval(()=>void run(),page==='inbox'||page==='list'&&!fieldRole?30000:6000);
-    const resume=()=>void run();
+    const interval=page==='inbox'||page==='list'&&!fieldRole?60000:15000;
+    let last=Date.now();
+    const resume=(event?:Event)=>{
+      if(document.visibilityState!=='visible'||document.hasFocus?.()===false)return;
+      if(event?.type!=='online'&&Date.now()-last<Math.min(15000,interval))return;
+      last=Date.now();void run();
+    };
+    const timer=setInterval(resume,interval);
     window.addEventListener('focus',resume);window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
     return()=>{active=false;counter.current++;flight.current?.controller.abort();flight.current=null;clearInterval(timer);window.removeEventListener('focus',resume);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
   },[refresh,page,fieldRole]);
@@ -1094,7 +1100,7 @@ export function ReceivingActivity({
       if(active){if(r.error)setReadError(receiptError(r.error));else{setBatches(r.data as unknown as Batch[]);setReadError("");}}
     };
     void read();
-    const timer = setInterval(() => void read(), 10000);
+    const timer = setInterval(() => {if(document.visibilityState==='visible'&&document.hasFocus?.()!==false)void read();}, 30000);
     return () => {
       active = false;
       clearInterval(timer);

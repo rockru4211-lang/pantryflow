@@ -120,7 +120,7 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   lastAttempt.current=Date.now();
   if(mounted.current)setSyncing(true);
   const read=async()=>{
-   const result=await operationDeadline(signal=>supabase.rpc('baihuayuan_ingredient_prices' as never,{p_store_id:store.id,p_action:'read'} as never).abortSignal(signal))
+   const result=await operationDeadline(signal=>supabase.rpc((sharedStore?'catalog_supply_index':'baihuayuan_ingredient_prices') as never,{p_store_id:store.id,p_action:'read'} as never).abortSignal(signal))
     .catch(error=>{throw priceReadError(error);});
    if(result.error)throw priceReadError(result.error,result.status);
    const data=result.data as unknown as PriceSheetData|null;
@@ -138,16 +138,16 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
    if(mounted.current)setError(e instanceof PriceReadError?e.message:readMessages.unavailable);
    throw e;
   } finally {if(mounted.current)setSyncing(false);}
- },[store.id]);
+ },[store.id,sharedStore]);
  // This factory stores the callback; it never invokes it or reads refs during render.
  // eslint-disable-next-line react-hooks/refs
  const reload=useMemo(()=>coalescedRead(readLatest),[readLatest]);
  useEffect(()=>{
   mounted.current=true;
   void supabase.auth.getUser().then(({data})=>{if(mounted.current)setUser(data.user?.id||'');});
-  if(store.role==='STAFF')return()=>{mounted.current=false;};
+  if(store.role==='STAFF'||sharedStore)return()=>{mounted.current=false;};
   const refresh=()=>{if(document.visibilityState==='visible'&&Date.now()-lastAttempt.current>=30000)void reload().catch(()=>{});};
-  if(!sharedStore)void reload().catch(()=>{});
+  void reload().catch(()=>{});
   window.addEventListener('focus',refresh);
   const timer=setInterval(refresh,60000);
   return()=>{mounted.current=false;window.removeEventListener('focus',refresh);clearInterval(timer);};
@@ -161,7 +161,7 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   return()=>window.clearTimeout(timer);
  },[sharedStore,store.role,loadBaseline]);
  useEffect(()=>{
-  if(!loaded||store.role==='STAFF'||!canData(store,'SUPPLIERS'))return;
+  if(sharedStore||!loaded||store.role==='STAFF'||!canData(store,'SUPPLIERS'))return;
   const controller=new AbortController();
   const refresh=async()=>{
    try{
@@ -177,9 +177,9 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
   void refresh();
   window.addEventListener('focus',refreshOnFocus);
   return()=>{controller.abort();window.removeEventListener('focus',refreshOnFocus);};
- },[loaded,store]);
+ },[loaded,store,sharedStore]);
  useEffect(()=>{
-  if(!loaded||!backoffice||tab!=='prices'||store.role==='STAFF')return;
+  if(sharedStore||!loaded||!backoffice||tab!=='prices'||store.role==='STAFF')return;
   const controller=new AbortController();
   void operationDeadline(async signal=>{
    const cancel=AbortSignal.any([signal,controller.signal]);
@@ -191,7 +191,7 @@ function IngredientSession({store,onBack,registerLeave,initialTab='prices',backo
     setCountDisplay(countDisplayByCode((identities.data||[]) as unknown as CountIngredientName[],(products.data||[]) as unknown as CatalogItem[]));
   }).catch(()=>{});
   return ()=>controller.abort();
- },[backoffice,loaded,store.id,store.role,tab]);
+ },[backoffice,loaded,store.id,store.role,tab,sharedStore]);
  async function save(action:string,data:Record<string,unknown>,request:string){
   try{await rpc(action,data,request);}
   catch(e){const raw=e instanceof Error?e.message:String((e as {message?:string})?.message||e);if(/SUPPLY_STOPPED_REVIEW_REQUIRED/.test(raw))throw Error('此食材或供應商曾停用，請先查看紀錄並確認恢復。');if(/INGREDIENT_DUPLICATE_LINK_CONFLICT/.test(raw))throw Error('品項已有共用連結或停供紀錄，請先核對編碼管理。');if(/INVALID_INGREDIENT_DUPLICATE/.test(raw))throw Error('請核對所選品項的規格、單位和分類。');if(/REVISION_CONFLICT/.test(raw))throw Error('資料已由其他人修改，請重新同步後核對；您的輸入仍保留。');throw Error(appError(e));}

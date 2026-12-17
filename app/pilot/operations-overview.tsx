@@ -118,7 +118,7 @@ export default function OperationsOverview({store,stores,onOpen}:{store:AppStore
    })));
    running=false;
   }
-  void run();const focus=()=>{if(document.visibilityState==='visible')void run();};window.addEventListener('focus',focus);const timer=setInterval(focus,60000);
+  void run();let last=Date.now();const focus=()=>{if(document.visibilityState==='visible'&&document.hasFocus?.()!==false&&Date.now()-last>=15000){last=Date.now();void run();}};window.addEventListener('focus',focus);const timer=setInterval(focus,60000);
   return()=>{alive=false;controller.abort();clearInterval(timer);window.removeEventListener('focus',focus);};
  // Scope includes every permission and store identifier used by the read.
  // eslint-disable-next-line react-hooks/exhaustive-deps

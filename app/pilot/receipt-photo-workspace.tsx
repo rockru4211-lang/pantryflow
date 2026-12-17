@@ -36,9 +36,11 @@ export function ReceiptPhotoTasks({storeId,batchId,readOnly=false,onChanged}:{st
  useEffect(()=>{
   const run=()=>{if(!lock.current)void refresh().catch(()=>setError('重拍清單暫時無法讀取，請稍後重試。'));};
   run();
-  const timer=setInterval(run,6000);
-  window.addEventListener('focus',run);
-  return()=>{flight.current?.abort();clearInterval(timer);window.removeEventListener('focus',run);};
+  let last=Date.now();
+  const wake=()=>{if(document.visibilityState==='visible'&&document.hasFocus?.()!==false&&Date.now()-last>=12000){last=Date.now();run();}};
+  const timer=setInterval(wake,30000);
+  window.addEventListener('focus',wake);
+  return()=>{flight.current?.abort();clearInterval(timer);window.removeEventListener('focus',wake);};
  },[refresh]);
  const paths=tasks.map(task=>task.path).join('|');
  useEffect(()=>{let active=true;if(!paths)return;void supabase.storage.from('receipt-documents').createSignedUrls(paths.split('|'),3600).then(({data})=>{if(active)setUrls(Object.fromEntries((data||[]).map(item=>[item.path||'',item.signedUrl||''])));});return()=>{active=false;};},[paths]);

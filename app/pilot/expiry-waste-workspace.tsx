@@ -118,7 +118,7 @@ function useWorkspace(storeId: string, from: string, until: string) {
     // RPC results update state after the network response.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
-    const timer = setInterval(refreshVisible, 6000);
+    const timer = setInterval(()=>{if(document.hasFocus?.()!==false&&!pending.current)refreshVisible();}, 20000);
     window.addEventListener("focus", refreshVisible);
     window.addEventListener(changed, refreshVisible);
     document.addEventListener("visibilitychange", refreshVisible);

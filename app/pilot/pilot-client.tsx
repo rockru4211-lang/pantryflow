@@ -260,7 +260,8 @@ export default function PilotClient() {
     } catch { /* Private browsing. */ }
     setProfile(profileData ?? null);
     setOwnerSetup(setup);
-    setStores(storeData ?? []);
+    // A permission heartbeat must not restart the active editor's reads when its scope is unchanged.
+    setStores(old=>JSON.stringify(old)===JSON.stringify(storeData)?old:storeData);
     setReauthStores(nextReauthStores);
     let rememberedStore = "";
     try { rememberedStore = localStorage.getItem(`count-store:${activeSession.user.id}`) || ""; } catch { /* Storage may be unavailable in a private browser. */ }

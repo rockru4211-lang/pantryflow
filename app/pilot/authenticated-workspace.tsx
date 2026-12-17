@@ -58,7 +58,19 @@ function WorkspaceContent({session,profile,stores,reauthStores=[],selectedStoreI
   const [businessEntry,setBusinessEntry]=useNavigationState<'home'|'store-home'>('businessEntry','home');
   const [memberStartPage,setMemberStartPage]=useNavigationState<'list'|'new'>('memberStartPage','list');
   const desktop = useDesktopAdmin();
-  useEffect(()=>{let running=false;const refresh=()=>{if(running||switchLock.current||document.visibilityState!=='visible')return;running=true;void onChanged().catch(()=>{}).finally(()=>{running=false;});};const timer=setInterval(refresh,30000);window.addEventListener('focus',refresh);return()=>{clearInterval(timer);window.removeEventListener('focus',refresh);};},[onChanged]);
+  const checkAccess=useRef(onChanged);
+  useEffect(()=>{checkAccess.current=onChanged;},[onChanged]);
+  useEffect(()=>{
+    let running=false,lastCheck=Date.now();
+    const refresh=()=>{
+      if(running||switchLock.current||document.visibilityState!=='visible'||Date.now()-lastCheck<15000)return;
+      running=true;lastCheck=Date.now();
+      void checkAccess.current().catch(()=>{}).finally(()=>{running=false;});
+    };
+    const timer=setInterval(refresh,30000);
+    window.addEventListener('focus',refresh);
+    return()=>{clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[]);
   const selectedStore = stores.find(store => store.id === selectedStoreId);
   const mobileWorkflow=usesUnifiedMobile(desktop,profile.role,selectedStore?.business_type)&&!!selectedStore&&!isStoreReadOnly(selectedStore);
   const desktopAccount = desktop && !!selectedStore && !mobileWorkflow;

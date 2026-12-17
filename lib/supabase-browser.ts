@@ -1,3 +1,4 @@
+import {shareActiveReads} from "@/lib/share-active-reads";
 import { observedFetch } from "@/lib/operation-trace";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
@@ -31,7 +32,7 @@ if (activeProjectRef !== BETA_PROJECT_REF) {
 }
 
 function createProductionClient() { return createClient<Database>(supabaseUrl!, supabasePublishableKey!, {
-  global: { fetch: observedFetch(fetch, supabaseUrl!, supabasePublishableKey!) },
+  global: { fetch: shareActiveReads(observedFetch(fetch, supabaseUrl!, supabasePublishableKey!),supabaseUrl!) },
   auth: {
     persistSession: true,
     autoRefreshToken: true,

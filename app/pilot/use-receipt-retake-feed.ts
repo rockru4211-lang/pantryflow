@@ -49,12 +49,14 @@ export function useReceiptRetakeFeed(store:AppStore,enabled=true,uploaderId?:str
    }
   };
   void refresh();
-  const timer=setInterval(()=>{if(document.visibilityState==='visible')void refresh();},30000);
-  window.addEventListener('focus',refresh);
+  let last=Date.now();
+  const wake=()=>{if(document.visibilityState==='visible'&&document.hasFocus?.()!==false&&Date.now()-last>=15000){last=Date.now();void refresh();}};
+  const timer=setInterval(wake,60000);
+  window.addEventListener('focus',wake);
   window.addEventListener('receipt-retake-change',refresh);
   return()=>{
    flight?.abort();clearInterval(timer);
-   window.removeEventListener('focus',refresh);
+   window.removeEventListener('focus',wake);
    window.removeEventListener('receipt-retake-change',refresh);
   };
  },[active,storeId,scope,uploaderId,revision]);

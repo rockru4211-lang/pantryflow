@@ -110,9 +110,15 @@ export type InventoryReceiptLine={batch_id:string;row_key:string;product_id:stri
 export function inventoryPurchases(rows:InventoryRow[],ledger:InventoryReceiptLine[],flags:{entity_id:string;state:string}[],month:string):InventoryRow[]{
  const excluded=new Set(flags.filter(f=>f.state!=='LIVE').map(f=>f.entity_id)),seen=new Set<string>();
  const lines=ledger.filter(l=>{const key=JSON.stringify([l.batch_id,l.row_key]);if(seen.has(key)||excluded.has(l.batch_id))return false;seen.add(key);return true;});
+ const byProduct=new Map<string,InventoryReceiptLine[]>();
+ for(const line of lines){
+  if(!line.product_id)continue;
+  const group=byProduct.get(line.product_id)||[];
+  group.push(line);byProduct.set(line.product_id,group);
+ }
  return rows.map(r=>{
   let total=0,matched=false,pending=false;
-  for(const l of lines){if(!r.product_id||l.product_id!==r.product_id)continue;
+  for(const l of (r.product_id?byProduct.get(r.product_id):undefined)||[]){
    const d=(l.receipt_date||'').match(/^(?:民國)?(\d{3,4})[年/.-](\d{1,2})[月/.-](\d{1,2})日?$/);
    if(!d){pending=true;continue;}
    const year=Number(d[1])+(d[1].length===3?1911:0),m=Number(d[2]),day=Number(d[3]),date=new Date(Date.UTC(year,m-1,day));

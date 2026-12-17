@@ -44,7 +44,9 @@ export function useWorkFeed(store:AppStore,month:string){
  let progress:ReturnType<typeof countProgress>|undefined;const active=counts.data?.find(c=>['DRAFT','IN_PROGRESS'].includes(c.status));
  if(active){const [drafts,zones]=await Promise.all([supabase.from('count_drafts').select('zone_id,product_id,quantity').eq('session_id',active.id),supabase.from('count_zone_progress').select('zone_id,status').eq('session_id',active.id)]);if(drafts.error||zones.error)throw drafts.error||zones.error;progress=countProgress((active.snapshot as {zones?:{zone_id:string;product_id:string}[]})?.zones||[],drafts.data||[],zones.data||[]);}
  if(alive&&request===sequence){setSnapshot({scope,rows:rows.filter(row=>viewAccess(store,row.target)),progress});setError('');}
- }catch(e){if(alive&&request===sequence)setError(appError(e));}};void run();const timer=setInterval(()=>void run(),30000);const focus=()=>void run();window.addEventListener('focus',focus);return()=>{alive=false;sequence++;clearInterval(timer);window.removeEventListener('focus',focus);};},[scope,store,month,reload]);
+ }catch(e){if(alive&&request===sequence)setError(appError(e));}};void run();let last=Date.now();
+ const focus=()=>{if(document.visibilityState==='visible'&&document.hasFocus?.()!==false&&Date.now()-last>=15000){last=Date.now();void run();}};
+ const timer=setInterval(focus,60000);window.addEventListener('focus',focus);return()=>{alive=false;sequence++;clearInterval(timer);window.removeEventListener('focus',focus);};},[scope,store,month,reload]);
  return {rows:snapshot?.scope===scope?snapshot.rows:undefined,progress:snapshot?.scope===scope?snapshot.progress:undefined,error,refresh:()=>setReload(r=>r+1)};
 }
 export default function WorkFeed({store,mode,onOpen,handover=false,notificationUserId,userId}:{notificationUserId?:string;userId:string;store:AppStore;mode:'activity'|'tasks'|'notifications';onOpen:(row:WorkEntry,month:string)=>void;handover?:boolean}){

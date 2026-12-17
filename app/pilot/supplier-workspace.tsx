@@ -46,7 +46,7 @@ export default function SupplierWorkspace({mobileMode=false,store,userId,onBack,
   catch(e){if(!controller.signal.aborted){setError(receiptReadError(e));setEditable(false);}}
   finally{if(flight.current===controller){flight.current=null;setLoading(false);}}
  },[store.id,mobileMode,officeRole,canEditSuppliers]);
- useEffect(()=>{void refresh();const run=()=>void refresh(true);window.addEventListener('focus',run);window.addEventListener('online',run);const timer=setInterval(run,60000);const active=flight;return()=>{active.current?.abort();clearInterval(timer);window.removeEventListener('focus',run);window.removeEventListener('online',run);};},[refresh]);
+ useEffect(()=>{void refresh();let last=Date.now();const run=(event?:Event)=>{if(document.visibilityState!=='visible'||document.hasFocus?.()===false||event?.type!=='online'&&Date.now()-last<15000)return;last=Date.now();void refresh(true);};window.addEventListener('focus',run);window.addEventListener('online',run);const timer=setInterval(run,60000);const active=flight;return()=>{active.current?.abort();clearInterval(timer);window.removeEventListener('focus',run);window.removeEventListener('online',run);};},[refresh]);
  useEffect(()=>{registerLeave?.(async()=>!saveLock.current&&(!editing.current||window.confirm('供應商資料尚未儲存，確定離開？')));const warn=(e:BeforeUnloadEvent)=>{if(editing.current){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>{registerLeave?.(null);window.removeEventListener('beforeunload',warn);};},[registerLeave]);
  const statusRows=profiles.filter(s=>(office||s.is_active)&&directoryState(s)===tab);
  const categoryChoices=[...new Set([...SUPPLIER_CATEGORIES,...profiles.map(s=>supplierCategory(s.supplier_category)).filter(Boolean)])];

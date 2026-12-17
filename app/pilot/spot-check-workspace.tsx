@@ -54,7 +54,7 @@ export default function SpotCheckWorkspace({mobileMode=false,store,userId,initia
    if(quiet&&detailRef.current&&!dirtyRef.current&&!reviewRef.current){const detailRequest=detailSequence.current,id=detailRef.current.id;const next=await rpc<SpotCheck>('detail',{id});if(alive.current&&request===sequence.current&&detailRequest===detailSequence.current&&detailRef.current?.id===id&&!dirtyRef.current&&!reviewRef.current)accept(next);}
   }catch(e){if(alive.current&&request===sequence.current)setError(spotError(e));}finally{if(alive.current&&request===sequence.current)setLoading(false);}
  },[rpc,month,sourceId,accept]);
- useEffect(()=>{const requests=sequence;alive.current=true;const timer=setTimeout(()=>void read(),0),poll=setInterval(()=>void read(true),5000);const focus=()=>void read(true);window.addEventListener('focus',focus);return()=>{alive.current=false;requests.current++;clearTimeout(timer);clearInterval(poll);window.removeEventListener('focus',focus);};},[read]);
+ useEffect(()=>{const requests=sequence;alive.current=true;const timer=setTimeout(()=>void read(),0),poll=setInterval(()=>{if(document.visibilityState==='visible'&&document.hasFocus?.()!==false)void read(true);},20000);const focus=()=>void read(true);window.addEventListener('focus',focus);return()=>{alive.current=false;requests.current++;clearTimeout(timer);clearInterval(poll);window.removeEventListener('focus',focus);};},[read]);
  useEffect(()=>{
   let live=true;const request=++detailSequence.current;
   queueMicrotask(()=>{if(!live)return;
