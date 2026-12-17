@@ -2,12 +2,14 @@ import {inventoryCountUnit} from './inventory-valuation.ts';
 import {moneyAmount,type SheetValues} from './operations-sheet.ts';
 import {measureUnit} from './measure-unit.ts';
 export type InventoryItem={
+ count_rule?:{included:boolean};
  pack_code?:string;pack_count?:number;pack_unit?:string;pack_parent?:number;pack_name?:string;
  source_row:number;item_code:string;item_name:string;supplier_name:string;specification:string;
  purchase_unit:string;listed_price:number|null;listed_purchase_date?:string|null;archived?:boolean;legacy_item_code?:string;store_alias?:string;
  catalog_aliases?:{name:string}[];cost_amount?:number|null;cost_unit?:string|null;
 };
 export type InventoryLinks={
+ excluded?:string[];
  editable:boolean;items:InventoryItem[];links:Record<string,{source:number;revision:number}>;
  peers:{name:string;spec:string|null;source:number}[];
 };
@@ -21,10 +23,10 @@ export function findInventoryItems(data:InventoryLinks,query:string,name:string,
  const peer=new Set(data.peers.filter(p=>key(p.name)===key(name)&&key(p.spec)===key(spec)).map(p=>p.source));
  const words=query.trim().toLowerCase().normalize('NFKC').split(/\s+/);
  const groups=new Map<string,InventoryItem[]>();
- for(const i of data.items.filter(currentItem)){
+ for(const i of data.items.filter(i=>currentItem(i)&&i.count_rule?.included!==false)){
   if(i.pack_code)groups.set(i.pack_code,[...(groups.get(i.pack_code)||[]),i]);
  }
- return data.items.filter(currentItem).filter(i=>!i.pack_code||groups.get(i.pack_code)?.[0]===i).map(first=>{
+ return data.items.filter(i=>currentItem(i)&&i.count_rule?.included!==false).filter(i=>!i.pack_code||groups.get(i.pack_code)?.[0]===i).map(first=>{
   const packs=first.pack_code?groups.get(first.pack_code)!:[first];
   const item=newestInventoryPack(packs);
   const text=key([...packs.flatMap(p=>[p.item_code,p.item_name,p.store_alias]),item.pack_code,item.pack_name,item.item_code,item.item_name,item.store_alias,item.supplier_name,item.specification,...(item.catalog_aliases||[]).map(a=>a.name)].join(' '));

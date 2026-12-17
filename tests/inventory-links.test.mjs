@@ -45,3 +45,9 @@ test('pack lookup preserves secondary code and newest unit quote',()=>{
   assert.equal(rows.length,1);assert.equal(linkPrice(rows[0].item,'瓶'),110);
  }
 });
+test('exclude uncounted catalog products from pairing while retaining them in the full price list',()=>{
+ const items=[{...item,count_rule:{included:false}},{...item,item_code:'CP-0002',source_row:2,count_rule:{included:true}}];
+ const rows=findInventoryItems({items,peers:[]},'','','','','');
+ assert.deepEqual(rows.map(x=>x.item.source_row),[2]);
+ assert.equal(items.length,2);
+});

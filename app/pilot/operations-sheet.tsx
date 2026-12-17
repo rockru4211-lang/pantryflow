@@ -104,7 +104,7 @@ export default function OperationsSheet(p:SheetProps){
  const periodRows=base.filter(inRange);
  const [pairId,pair]=useState('');
  const [unmatched,filterUnmatched]=useState(false);
- const matches=(r:SheetRow)=>(!unmatched||!r.values.code)&&zoneMatch(r)&&Object.entries(filters).every(([key,value])=>!value||(key==='receipt_categories'?(value==='__uncategorized'?!rowCategories(r).length:rowCategories(r).includes(value)):key==='inventory_category'?inventoryGroup(r).category===value:key==='supplier'&&p.inventoryBackoffice?inventoryGroup(r).supplier===value:r.values[key]===value));
+ const matches=(r:SheetRow)=>(!unmatched||(!r.values.code&&!r.values.count_excluded))&&zoneMatch(r)&&Object.entries(filters).every(([key,value])=>!value||(key==='receipt_categories'?(value==='__uncategorized'?!rowCategories(r).length:rowCategories(r).includes(value)):key==='inventory_category'?inventoryGroup(r).category===value:key==='supplier'&&p.inventoryBackoffice?inventoryGroup(r).supplier===value:r.values[key]===value));
  const sorted=receiptSorting?sortReceiptSheetRows(base,p.rows,sort.key,sort.direction):p.inventoryLayout?sortInventorySheetRows(base,p.rows):base;
  const visible=sorted.filter(r=>(inRange(r)||dirtyIds.has(r.id))&&matches(r)&&(!draftView||dirtyIds.has(r.id))&&(!onlyMissing||isMissing(r)||editing&&dirtyIds.has(r.id))&&(r.state||'LIVE')===state&&searchable(r));
  const canShowReceiptSummary=receiptSorting&&!!p.receiptSummary&&!editing&&!rowEditing&&!draftView;
@@ -217,7 +217,7 @@ export default function OperationsSheet(p:SheetProps){
   return p.onInventoryValuation&&!blocked&&!busy&&!rowEditing&&!row.locked&&!row.fresh&&state==='LIVE'&&(editing||isMissing(row))&&Number(row.values.quantity)>0;
  }
  const pairing=pairId?p.rows.find(r=>r.id===pairId):undefined;
- const unpaired=pairing?visible.filter(r=>!r.fresh&&r.state==='LIVE'&&!r.values.code&&productId(r)&&productId(r)!==productId(pairing)):[];
+ const unpaired=pairing?visible.filter(r=>!r.fresh&&r.state==='LIVE'&&!r.values.code&&!r.values.count_excluded&&productId(r)&&productId(r)!==productId(pairing)):[];
  const pendingIds=new Set(unpaired.map(r=>r.id));
  const following=pairing?(visible.slice(visible.findIndex(v=>v.id===pairId)+1).find(r=>pendingIds.has(r.id))||unpaired[0]):undefined;
  function mainCell(row:SheetRow,col:SheetColumn){

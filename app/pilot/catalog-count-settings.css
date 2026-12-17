@@ -1,0 +1,11 @@
+.count-policy{padding:12px 18px 18px;display:grid;gap:10px;color:#584339;min-width:0}
+.count-policy p,.count-policy small{display:block;font-size:13px;color:#75665c;margin:0}
+.count-policy .count-choices,.count-policy footer{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.count-policy select{border:1px solid #dacbbc;border-radius:6px;background:white;color:inherit;flex:1;padding:9px;min-width:130px}
+.count-rule-list{max-height:45dvh;overflow:auto;border-block:1px solid #ded3ca}
+.count-policy label{display:flex;gap:10px;align-items:center;cursor:pointer;font-size:14px}
+.count-policy input[type=checkbox]{accent-color:#735443;width:17px;height:17px;flex:none}
+.count-rule-list label{padding:10px 2px;border-bottom:1px solid #eee6df}
+.count-rule-list span:first-of-type{flex:1;overflow-wrap:anywhere}
+.count-rule-list label:has(:checked){background:#faf3e9}
+.count-policy [role=alert]{color:#972e19}

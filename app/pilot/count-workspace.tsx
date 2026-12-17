@@ -156,7 +156,10 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     persistRecovery();
   }
 
-  const productCount = zones.reduce((total, zone) => total + zone.zone_products.filter(p=>productOf(p)?.is_active!==false).length, 0);
+  // Keep the complete assignments for the zone editor and historical sessions.
+  const nextZones=zones.map(z=>({...z,zone_products:z.zone_products.filter(p=>!productOf(p)?.identity?.excluded)}));
+  const nextCount = nextZones.reduce((total, zone) => total + zone.zone_products.filter(p=>productOf(p)?.is_active!==false).length, 0);
+  const productCount = zones.reduce((total,z)=>total+z.zone_products.length,0);
   const liveZones = countSession && countSession.snapshot?.zones
     ? zones.map(zone => ({...zone, zone_products: zone.zone_products.filter(row => countSession.snapshot.zones!.some(item => item.zone_id===zone.id && item.product_id===row.product_id)).map(row=>{const snapshot=countSession.snapshot.zones!.find(item=>item.zone_id===zone.id&&item.product_id===row.product_id);return {...row,count_unit:snapshot?.unit||row.count_unit};})}))
     : zones;
@@ -882,14 +885,14 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     ? <button type="button" className="shell-secondary" disabled={busy} onClick={() => setReopenCompleteOpen(true)}>撤回完成</button>
     : null;
   const activeCount = Boolean(countSession && !submitted);
-  const blankPaperZones = blankCountPaperZones(zones,countSession&&["DRAFT","IN_PROGRESS"].includes(countSession.status)?countSession.snapshot?.zones??[]:undefined);
+  const blankPaperZones = blankCountPaperZones(activeCount?zones:nextZones,countSession&&["DRAFT","IN_PROGRESS"].includes(countSession.status)?countSession.snapshot?.zones??[]:undefined);
   const setupLocked = activeCount && (progress.some(p=>p.status==="COMPLETED") || Object.values(quantities).some(validCountQuantity) || Object.values(notes).some(note=>note.trim().length>0));
   function updateProduct(product: BasicProduct) {
     setZones(current => current.map(zone => ({ ...zone, zone_products: zone.zone_products.map(row => row.product_id === product.id
       ? { ...row, products: { ...productOf(row), ...product }, count_unit: activeCount ? row.count_unit : product.count_unit }
       : row) })));
   }
-  const availableZones=zones.filter(zone=>zone.zone_products.length);
+  const availableZones=nextZones.filter(zone=>zone.zone_products.length);
   const showNewZones = simpleField && !activeCount && countDataReady && availableZones.length>0;
   const activeZones = liveZones.filter(zone => zone.zone_products.length > 0 || countSession?.snapshot.removed_zones?.some(x=>x.zone_id===zone.id));
   const overviewZones=activeCount?activeZones:availableZones;
@@ -975,7 +978,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
     </section></div>}
     {['overview','entry'].includes(page)&&!simpleField&&<div className="count-entry-toolbar"><RemovedCountItems storeId={storeId} userId={session.user.id} beforeOpen={leaveEntry} onChanged={loadCountData} disabled={busy||Boolean(editingProductId)}/>{lastRemoved&&page!=="entry"&&<button type="button" className="text-button" disabled={busy||fieldOperation.busy} onClick={()=>void undoFieldRemoval()}>已移出・復原</button>}</div>}
     {fieldOperation.error&&<p role="alert">{fieldOperation.error}</p>}
-    {page === "scope" && canManage && !activeCount && <CountScope zones={zones.map(z=>({...z,zone_products:z.zone_products.filter(p=>productOf(p)?.is_active!==false)}))} previous={countSession?.snapshot?.zones||[]} onStart={startCount}/>}
+    {page === "scope" && canManage && !activeCount && <CountScope zones={nextZones.map(z=>({...z,zone_products:z.zone_products.filter(p=>productOf(p)?.is_active!==false)}))} previous={countSession?.snapshot?.zones||[]} onStart={startCount}/>}
     {page === "paper" && submitted && <CountDetails key={importRevision} sessionId={countSession!.id} paper onPaperComplete={countSession?.paper_completed_at?undefined:()=>paperComplete()}/>}
     {page === "paper-complete" && submitted && <>
       <section className="completion-state"><span><Check /></span><h1>紙本謄寫已完成</h1><p>經手人：{paperCompletedBy}・{displayTime(countSession?.paper_completed_at||null)}</p></section>
@@ -1021,11 +1024,11 @@ export default function CountWorkspace({ stores, organizationId, session, initia
           {canManage&&!historySessionId&&submitted&&<button className={awaitingConfirmation?"shell-secondary":"shell-primary"} onClick={()=>startCount()} disabled={busy}>{awaitingConfirmation?"開始下次盤點":"開始盤點"}</button>}
         </div>
       </>}
-      {!countSession && !busy && (!simpleField||!productCount) && (canManage ? <section className="shell-card task-hero count-ready">
-        <span className="status-pill">{productCount ? "尚未開始" : "尚無品項"}</span>
-        <h2>{productCount ? "開始盤點" : "先建立盤點品項"}</h2>
-        <p>{productCount ? `${activeZones.length} 個區域・${productCount} 項` : "有既有資料可匯入，沒有資料也可自行新增品項。"}</p>
-        <button className="shell-primary full" onClick={() => productCount ? void startCount() : goTo(canImport ? "import" : "setup")} disabled={busy}>{productCount ? "開始盤點" : "建立盤點資料"}</button>
+      {!countSession && !busy && (!simpleField||!nextCount) && (canManage ? <section className="shell-card task-hero count-ready">
+        <span className="status-pill">{nextCount ? "尚未開始" : "尚無品項"}</span>
+        <h2>{nextCount ? "開始盤點" : "先建立盤點品項"}</h2>
+        <p>{nextCount ? `${availableZones.length} 個區域・${nextCount} 項` : "有既有資料可匯入，沒有資料也可自行新增品項。"}</p>
+        <button className="shell-primary full" onClick={() => nextCount ? void startCount() : goTo(canImport ? "import" : "setup")} disabled={busy}>{nextCount ? "開始盤點" : "建立盤點資料"}</button>
       </section> : <p className="pilot-empty">主管尚未開始盤點，請聯絡主管。</p>)}
       {!simpleField && canViewFullDetails && <div className="shell-button-stack"><button className="shell-secondary" onClick={()=>goTo("history")}>盤點歷史</button><button className="text-button count-management-link" onClick={()=>goTo(productCount ? "catalog" : canImport ? "import" : "setup")}>品項與盤點資料 ›</button></div>}
     </>}

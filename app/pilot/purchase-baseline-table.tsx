@@ -1,4 +1,5 @@
 'use client';
+import CatalogCountSettings,{type CountRule} from './catalog-count-settings';
 import PackDialog from './pack-dialog';
 import {measureUnit} from '@/lib/measure-unit';
 
@@ -9,6 +10,7 @@ import RecipeRowMenu from './recipe-row-menu';
 import RecipeModal from './recipe-modal';
 
 export type PurchaseBaselineRow={
+ count_rule?:CountRule;
  pack_code?:string;pack_count?:number;pack_unit?:string;pack_parent?:number;pack_name?:string;
  purchase_history?:import('@/lib/catalog-price-history').PurchasePoint[];
  cost_amount?:number|null;cost_unit?:string|null;unit_cost?:number|null;
@@ -41,6 +43,8 @@ const emptyNewItem={item_name:'',category:'食材' as PurchaseBaselineRow['categ
 export type NewPurchaseCatalogItem=typeof emptyNewItem;
 
 export default function PurchaseBaselineTable({rows,onSupply,stopped,storeId,onCatalog,archived=false,save,saveUnits,create,storeName }:{onSupply?:(key:number)=>void;stopped?:Map<number,string>;storeId?:string;onCatalog?:(rows:PurchaseBaselineRow[])=>void;create?:(item:NewPurchaseCatalogItem,requestId:string)=>Promise<void>;storeName?:string;saveUnits?:(changes:unknown[])=>Promise<void>;rows:PurchaseBaselineRow[];archived?:boolean;save:SaveItem}){
+ const [countFilter,filterCount]=useState('');
+ const [settingCount,setCount]=useState(false);
  const [packing,setPacking]=useState<PurchaseBaselineRow>();
  const [supplier,setSupplier]=useState('');
  const [newItem,setNewItem]=useState<NewPurchaseCatalogItem|null>(null);
@@ -108,6 +112,7 @@ export default function PurchaseBaselineTable({rows,onSupply,stopped,storeId,onC
  const suppliers=[...new Set(visible.map(row=>row.supplier_name))];
  const groups=new Map<string,PurchaseBaselineRow[]>();
  for(const row of visible){
+  if(countFilter&&row.count_rule?.included!==(countFilter==='yes'))continue;
   if((onlyStopped&&!stopped?.has(row.source_row))||(pending&&row.cost_amount)||(supplier&&row.supplier_name!==supplier)||(category&&row.category!==category)||
    (query&&!normalize([itemName(row),stopped?.get(row.source_row),row.store_alias,row.item_name,row.specification,row.item_code,row.pack_code,row.pack_name,...(row.catalog_aliases||[]).flatMap(a=>[a.name,a.display,a.code])].join(' ')).includes(query)))continue;
   const group=groups.get(row.supplier_name)||[];
@@ -156,6 +161,12 @@ export default function PurchaseBaselineTable({rows,onSupply,stopped,storeId,onC
    <select aria-label="品項分類" value={category} onChange={event=>setCategory(event.target.value)}>
     <option value="">全部分類</option>{categories.map(name=><option key={name}>{name}</option>)}
    </select>
+   {!archived&&visible.some(r=>r.count_rule)&&<>
+    <select aria-label="盤點篩選" value={countFilter} onChange={e=>filterCount(e.target.value)}>
+     <option value="">全部盤點狀態</option><option value="yes">列入盤點</option><option value="no">不列入盤點</option>
+    </select>
+    {manageable&&storeId&&onCatalog&&<button type="button" disabled={unitEdit||!exportRows.some(r=>r.count_rule&&r.can_manage)} onClick={()=>setCount(true)}>盤點設定</button>}
+   </>}
    {(onlyStopped||visible.some(r=>stopped?.has(r.source_row)))&&<button type="button" className="pending-filter" aria-pressed={onlyStopped} onClick={()=>filterStopped(!onlyStopped)}>已停供 {visible.filter(r=>stopped?.has(r.source_row)).length}</button>}
    {!archived&&<button className="pending-filter" aria-pressed={pending} onClick={()=>filterPending(!pending)}>待換算 {visible.filter(r=>!r.cost_amount).length}</button>}
    {!archived&&<button type="button" className="catalog-export" title="依目前篩選匯出 Excel，包含已收合的供應商" disabled={exporting||!exportRows.length||!!Object.keys(changes).length} onClick={()=>void exportDetails()}>{exporting?'匯出中…':'匯出明細（'+exportRows.length+'）'}</button>}
@@ -176,6 +187,7 @@ export default function PurchaseBaselineTable({rows,onSupply,stopped,storeId,onC
      const substitute=rows.find(candidate=>candidate.source_row===row.substitute_row);
      return <tr key={row.source_row} className="ingredient-baseline-row">
      <td className="purchase-baseline-code">{onSupply&&!row.can_manage?<button type="button" className="text-button" onClick={()=>onSupply(row.source_row)}>{row.pack_code||row.item_code}</button>:row.pack_code||row.item_code||<small>待對應</small>}</td><td><b>{itemName(row)}</b>{row.pack_count&&<small className="purchase-baseline-detail">每包裝 {row.pack_count} {row.pack_unit}{row.listed_price!=null?' · 每'+row.pack_unit+' NT$ '+(row.listed_price/row.pack_count).toFixed(2):''}{row.pack_code!==row.item_code?' · 原 '+row.item_code:''}</small>}{row.category==='酒水'&&row.store_alias&&row.store_alias!==row.item_name&&<small className="purchase-baseline-detail">門市別名 · {row.store_alias}</small>}<small className="purchase-baseline-detail">{[row.category,row.specification].filter(Boolean).join(' · ')}</small>
+      {row.count_rule&&!row.count_rule.included&&<small className="purchase-baseline-detail">不列入盤點{row.count_rule.local_value!=null?' · '+storeName:''}</small>}
       {row.display_name&&row.display_name!==row.item_name&&<small className="purchase-baseline-detail">貨單品名 {row.item_name}</small>}
       {stopped?.has(row.source_row)&&<small className="purchase-baseline-detail text-red-700">{stopped.get(row.source_row)}</small>}
       {substitute&&<small className="purchase-baseline-detail">替代品 {itemName(substitute)} · {substitute.supplier_name}{substitute.archived?'（已移至歷史）':''}</small>}
@@ -241,6 +253,10 @@ export default function PurchaseBaselineTable({rows,onSupply,stopped,storeId,onC
      <button type="submit" disabled={busy}>{busy?'儲存中…':editor.action==='archive'?'確認移至歷史':editor.action==='restore'?'確認恢復':'儲存'}</button></footer>
    </form>
   </RecipeModal>}
+  {settingCount&&storeId&&onCatalog&&<CatalogCountSettings key={storeId} rows={exportRows} storeId={storeId} storeName={storeName||'本店'} close={()=>setCount(false)} update={rules=>{
+   const index=new Map(rules.map(r=>[r.src,r]));
+   onCatalog(rows.map(row=>({...row,count_rule:index.get(row.source_row)})));setCount(false);report('盤點設定已儲存');
+  }}/>}
   {packing&&storeId&&onCatalog&&<PackDialog row={packing} rows={rows} storeId={storeId} close={()=>setPacking(undefined)} updated={onCatalog}/>}
   {selection&&storeId&&onCatalog&&<CatalogDialog selection={selection} rows={rows} storeId={storeId} close={()=>setSelection(undefined)} updated={onCatalog}/>}
  </section>;
