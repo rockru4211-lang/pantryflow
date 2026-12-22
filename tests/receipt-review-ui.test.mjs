@@ -288,19 +288,15 @@ test('matching supplier alias offers the canonical choice without duplicate crea
  x.button('正式廠商').props.onClick();assert.equal(x.states[1].supplier,'正式廠商');assert.equal(x.created.length,0);
 });
 
-test('discount stays behind More, expands inline, saves net prices and preserves original price',async()=>{
+test('discount opens from the toolbar, expands inline, saves net prices and preserves original price',async()=>{
  const x=harness();assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 折讓'),undefined);
  const headings=()=>nodes(x.find(n=>n.type==='thead')).filter(n=>n.type==='th'&&!n.props.hidden).map(text);
  const originalHeadings=headings();
  x.button('折扣').props.onClick();
- assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 折讓'),undefined);
- x.button('逐項折扣').props.onClick();
- const discountRow=x.find(n=>n.props?.className==='receipt-line-discount-row');
- assert.equal(discountRow.props.children.props.colSpan,7);
- assert.ok(nodes(discountRow).some(n=>n.props?.['aria-label']==='第 1 筆 折讓'));
- assert.deepEqual(headings(),originalHeadings);
+ assert.ok(headings().includes('折後單價'));assert.equal(headings().length,originalHeadings.length+2);
+ assert.ok(x.find(n=>n.props?.['aria-label']==='第 1 筆 折讓'));
  x.button('包裝、分類、備註與寄庫').props.onClick();
- assert.equal(x.find(n=>n.props?.className==='receipt-line-discount-row').props.children.props.colSpan,9);
+ assert.ok(headings().includes('分類'));
  x.find(n=>n.props?.['aria-label']==='第 1 筆 折讓').props.onChange({target:{value:'30'}});
  assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 未稅單價').props.value,'50');
  assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 未稅金額').props.value,'70');
@@ -439,7 +435,7 @@ test('confirmed supplier matches display specification ahead of code without rep
  assert.equal(choices.filter(choice=>text(choice).includes('氣泡水')).length,1);
 });
 
-test('document discount defaults to a one-time cash deduction and leaves line costs unchanged',async()=>{
+test('cash discount is allocated once to the effective price',async()=>{
  const x=harness();
  x.button('折扣').props.onClick();
  const field=x.find(n=>n.props?.['aria-label']==='整張折扣方式');
@@ -448,10 +444,10 @@ test('document discount defaults to a one-time cash deduction and leaves line co
  x.button('套用折扣').props.onClick();
  x.button('儲存').props.onClick();
  await settle();
- assert.equal(x.calls[0].d.adjustment,-15);
+ assert.equal(x.calls[0].d.adjustment,0);
  assert.equal(x.calls[0].d.total,90);
- assert.equal(x.calls[0].d.lines[0].unit_price,50);
- assert.equal(x.calls[0].d.receipt_entry_metadata.discount.amount,15);
+ assert.equal(x.calls[0].d.lines[0].unit_price,42.5);
+ assert.equal(x.calls[0].d.lines[0].discount.value,15);
 });
 
 test('equipment classification replaces inventory fields and completes with the uploaded original intact',async()=>{
@@ -752,9 +748,9 @@ test('tax-inclusive entry saves net prices and shows gross again, including frei
  assert.equal(x.states[1].total,'126');assert.equal(x.states[1].tax,'6');
  x.button('折扣').props.onClick();change('整張折扣','21');x.button('套用折扣').props.onClick();
  const saved=h.reviewPayload(base,x.states[1],true);
- assert.equal(saved.total,105);assert.equal(saved.tax,5);assert.equal(saved.adjustment,-20);
+ assert.equal(saved.total,105);assert.equal(saved.tax,5);assert.equal(saved.adjustment,0);
  assert.equal(saved.receipt_entry_metadata.taxPolicy,'INCLUDED5');
- assert.equal(saved.lines[0].unit_price,100);assert.equal(saved.lines[1].subtotal,20);
+ assert.equal(saved.lines[0].unit_price,80);assert.equal(saved.lines[1].subtotal,20);
  const loaded=h.reviewDraft({...base,...saved});
  assert.equal(h.receiptPriceField(loaded.lines[0],'unit_price',true),'105');
  assert.equal(h.reviewPayload(base,loaded,true).total,105);
@@ -851,4 +847,34 @@ test('CP conflict refresh uses a unique matching supplier and never binds anothe
   if(supplier==='甲')assert.equal(x.states[1].lines[0].ingredient_code,'CP-0070');
   else {assert.notEqual(x.states[1].lines[0].ingredient_code,'CP-0070');assert.match(text(x.render()),/核對供應商/);}
  }
+});
+
+test('bulk percentage on inclusive prices skips freight and survives save, reload and reapplication',()=>{
+ const base={...row,tax:null,total:null,receipt_entry_metadata:{taxPolicy:'INCLUDED5'},lines:[]};
+ const draft=h.reviewDraft(base);
+ for(const [i,price] of [1100,2600,250].entries()){
+  draft.lines.push({...row.lines[0],row_key:'item-'+i,quantity:['4','2','1'][i],handling:i===2?'FREIGHT':'NORMAL',unit_price:'',subtotal:''});
+  Object.assign(draft,h.changeReceiptPriceField(draft,i,'unit_price',String(price)));
+ }
+ const after=h.applyReceiptTax(h.distributeReceiptDiscount(draft,'PERCENT','30',true),draft);
+ const saved=h.reviewPayload(base,after,true);
+ assert.deepEqual([saved.total,saved.tax],[6970,332]);
+ assert.deepEqual(after.lines.map(l=>Math.round(h.discountDisplay(l,true).price)),[770,1820,250]);
+ assert.equal(saved.lines[2].discount,null);
+ const loaded=h.reviewDraft({...base,...saved});
+ const repeated=h.distributeReceiptDiscount(loaded,'PERCENT','30',true);
+ assert.deepEqual(repeated.lines.map(l=>l.subtotal),after.lines.map(l=>l.subtotal));
+ assert.deepEqual(h.reviewPayload(base,repeated,false).lines.map(l=>l.unit_price),saved.lines.map(l=>l.unit_price));
+});
+
+test('one cash deduction is shared by value and never deducted again on reload',()=>{
+ const base={...row,total:null,tax:0,lines:[1,2,3].map(i=>({...row.lines[0],row_key:String(i),quantity:1,unit_price:i*100,subtotal:i*100}))};
+ const draft=h.reviewDraft(base);
+ const after=h.distributeReceiptDiscount(draft,'AMOUNT','100',true);
+ const saved=h.reviewPayload(base,after,false);
+ assert.equal(saved.total,500);
+ assert.deepEqual(saved.lines.map(l=>l.discount.value),[16.6667,33.3333,50]);
+ assert.equal(h.reviewPayload(base,h.reviewDraft({...base,...saved}),false).total,500);
+ assert.throws(()=>h.distributeReceiptDiscount(draft,'AMOUNT','601',true));
+ assert.throws(()=>h.distributeReceiptDiscount(draft,'PERCENT','101',true));
 });

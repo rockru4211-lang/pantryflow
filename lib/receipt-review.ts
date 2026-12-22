@@ -331,3 +331,52 @@ export function canExcludeReceiptCatalogLine(line:ReviewDraft['lines'][number]){
   &&!line.discount&&!line.custody_posted&&!line.custody_reminder_id&&!line.custody_lot_id&&!line.custody_event_id
   &&!line.ingredient_id&&!line.create_ingredient;
 }
+
+type DiscountLine=ReviewDraft['lines'][number];
+export function discountFreight(line:DiscountLine){
+ return receiptHandling(line)==='FREIGHT'||isFreightName(line.product_name)||/運費|宅配費|配送費|運送費/.test(line.product_name);
+}
+export function discountDisplay(line:DiscountLine,included:boolean){
+ const qty=Number(line.quantity);
+ const amount=Number(receiptPriceField(line,'subtotal',included));
+ if(!line.subtotal.trim()||!Number.isFinite(amount)||qty<=0||!Number.isFinite(qty))return null;
+ const price=Number(receiptPriceField(line,'unit_price',included));
+ const original=line.discountValue?.trim()?price*qty:amount;
+ return Number.isFinite(original)?{original,amount,price:amount/qty}:null;
+}
+// Materialize the bulk choice in each line so every existing price consumer sees
+// the same effective net price. Allocate cash by cumulative weight to avoid drift.
+export function distributeReceiptDiscount(draft:ReviewDraft,kind:'PERCENT'|'AMOUNT',input:string,skipFreight:boolean,keepTotal=false){
+ const value=parseAccountInput(input);
+ if(value===null)throw Error("請輸入折扣。");discountAmounts(null,null,kind,value);
+ const eligible=new Set(receiptEntryDraft(draft).lines);
+ let base=0;
+ const weights=draft.lines.map(line=>{
+  if(!eligible.has(line)||receiptHandling(line)==='CUSTODY_RELEASE'||(skipFreight&&discountFreight(line)))return null;
+  const price=parseAccountInput(line.unit_price),qty=parseAccountInput(line.quantity);
+  if(price===null||price<0||!qty||qty<0)throw Error('請先填妥商品數量與原單價，再套用折扣。');
+  const weight=roundReceipt(price*qty);
+  base=roundReceipt(base+weight);
+  return weight;
+ });
+ if(!base)throw Error('沒有可折扣的商品。');
+ if(kind==='AMOUNT'&&value>base)throw Error('折抵金額不可超過適用品項小計。');
+ const next=setReceiptDocumentDiscount(draft,kind,'',keepTotal);
+ let running=0,allocated=0;
+ const lines=draft.lines.map((line,i)=>{
+  const weight=weights[i];
+  if(weight===null)return line;
+  running=roundReceipt(running+weight);
+  const target=roundReceipt(value*running/base);
+  const share=kind==='PERCENT'?value:roundReceipt(target-allocated);
+  allocated=target;
+  const updated=changeReviewLine({...draft,lines:[{...line,discountKind:kind}]},0,'discountValue',share?String(share):'').lines[0];
+  const inputs={...line.priceInput};
+  delete inputs.discountValue;
+  delete inputs.subtotal;
+  updated.priceInput=inputs;
+  discountPayload(updated);
+  return updated;
+ });
+ return {...next,lines};
+}
