@@ -66,3 +66,21 @@
 .market-detail details table{margin-top:10px}
 @media(max-width:1050px){.market-pair{grid-template-columns:minmax(0,1fr)}.market-pair>div+div{border:0;padding:0}.market-detail{max-width:75vw}.market-options label{grid-template-columns:1fr 110px}.market-options small{display:none}}
 .cp-changes :is(.market-toolbar,.market-settings .cp-filters)>.shell-secondary{flex:0 0 auto;width:auto;min-height:39px;margin:0;padding:0 14px;border-radius:8px;font-size:14px}
+
+.cp-cause{display:inline-block;padding:4px 10px;border-radius:7px;font-size:14px;background:#eeeae6;color:#544b44}
+.cp-cause-up{background:#ffebcc;color:#80451a}
+.cp-cause-down{background:#e4efda;color:#37582d}
+.cp-cause-discount{background:#e2edfc;color:#284d78}
+.cp-cause-mixed{background:#efe6fa;color:#674280}
+.cp-difference-title{display:flex;align-items:center;justify-content:space-between;font-size:18px;margin:8px 0}
+.ingredient-prices-workspace .cp-changes .cp-difference-title button{padding:9px 18px;border-radius:7px;background:#735443;color:white;border:1px solid #735443;cursor:pointer;font-size:15px;font-weight:600}
+.ingredient-prices-workspace .cp-changes .cp-difference-title button:disabled{color:#594337;background:#ede6df;opacity:1;cursor:default;border-color:#d5c6b9}
+.cp-review .cp-hint{background:#faf2e5;color:#563e2d}
+.cp-review .cp-compare :is(td,th):not(:first-child){text-align:center;font-variant-numeric:tabular-nums}
+.cp-compare .cp-effective{font-size:16px;font-weight:650;background:#fcfaf6}
+.cp-compare .text-button{border:1px solid #daccc2;padding:6px 12px;border-radius:6px;color:#614334;background:white}
+.cp-adjust summary,.cp-records summary{cursor:pointer;width:fit-content;padding:8px 0;font-size:14px}
+.cp-adjust .cp-notes{grid-template-columns:1fr 3fr;margin-top:2px}
+.cp-changes .cp-main.open{box-shadow:inset 3px 0 #835c42}
+.cp-changes .cp-review{margin-bottom:0;max-width:none}
+.cp-filters select[aria-label="異動原因"]{min-width:165px}

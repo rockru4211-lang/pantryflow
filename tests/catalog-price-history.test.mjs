@@ -54,3 +54,38 @@ test('compare package prices per piece without cent noise',()=>{
  const [row]=read([a,b],'','CP-0002');
  assert.equal(row.delta,10);assert.equal(row.unit,'瓶');assert.equal(row.code,pack.pack_code);
 });
+
+const quote=(price,base,date='2026-12-01')=>({...point(date,price),base});
+const paid=(points,comparison='previous',direction='all',wine=true)=>catalogChanges([item(points)],'2026-09-15','2026-12-15','','',direction,'desc',wine,comparison)[0];
+test('wine shows paid change separately from original price alert',()=>{
+ const points=[quote(770,1100,'2026-10-01'),quote(880,1100)];
+ const r=paid(points);
+ assert.equal(r.cause.label,'折扣減少');
+ assert.equal(r.delta,110);
+ assert.equal(r.percent.toFixed(1),'14.3');
+ assert.equal(r.alert,false);
+ assert.equal(r.cause.rate,-10);
+ assert.equal(r.cause.saving,-110);
+ assert.equal(paid(points,'previous','alert'),undefined);
+ assert.equal(paid(points,'previous','up').delta,110);
+ assert.equal(paid(points,'previous','down'),undefined);
+});
+test('distinguish constant rates, changed rates, unavailable evidence and offsetting price changes',()=>{
+ const cause=(a,b)=>paid([{...a,date:'2026-10-01'},b]).cause.label;
+ assert.equal(cause(quote(700,1000),quote(840,1200)),'原價調漲');
+ assert.equal(cause(quote(1100,1100),quote(1000,1000)),'原價調降');
+ assert.equal(cause(quote(880,1100),quote(770,1100)),'折扣增加');
+ assert.equal(cause(quote(700,1000),quote(960,1200)),'原價及折扣異動');
+ assert.equal(cause(quote(700,1000),quote(700,1400)),'原價及折扣異動');
+ assert.equal(cause(quote(700),quote(950,1000)),'待確認');
+ assert.equal(cause(quote(700,600),quote(950,1000)),'待確認');
+});
+test('previous and cumulative comparisons use the correct review pair and keep earlier history',()=>{
+ const points=[quote(700,1000,'2026-08-31'),quote(770,1100,'2026-11-01'),quote(880,1100)];
+ assert.equal(paid(points).opening.price,770);
+ assert.equal(paid(points).history.length,3);
+ assert.equal(paid(points,'period').opening.price,700);
+ assert.equal(paid(points,'period').cause.label,'原價及折扣異動');
+ assert.equal(paid(points,'previous','up',false).cause.group,'折扣異動');
+ assert.equal(paid([points[0],points[2],quote(880,1100,'2026-12-02')]),undefined);
+});
