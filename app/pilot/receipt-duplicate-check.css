@@ -1,0 +1,20 @@
+dialog.receipt-pair,dialog.retake-choice{position:fixed;inset:0;margin:auto;border:0;border-radius:18px;width:min(960px,96vw);height:fit-content;max-height:92dvh;overflow:auto;padding:clamp(14px,2vw,26px);background:#fffdf9;color:#402a20;box-sizing:border-box}
+dialog.receipt-pair::backdrop,dialog.retake-choice::backdrop{background:#27140785}
+.receipt-pair .pair-head,.receipt-pair .pair-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.receipt-pair .pair-head strong,.retake-choice h2{font-size:22px;color:#95400c}
+.receipt-pair .pair-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.receipt-pair .pair-photos section{min-width:0;background:#f6f2eb;border-radius:10px;padding:10px;overflow:auto}
+.receipt-pair small{display:block;color:#735e4d}
+dialog.receipt-pair .pair-photos .receipt-source-canvas{flex:none;height: min(29dvh,300px);overflow:auto}
+.receipt-pair .receipt-source-tools{padding:4px 0}
+.receipt-pair select{max-width:100%}
+.receipt-pair table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px}
+.receipt-pair :is(td,th){padding:7px;border:1px solid #e7dcd0;text-align:left;overflow-wrap:anywhere}
+.receipt-pair .pair-highlight{background:#fff0d0;font-weight:bold}
+.receipt-pair .pair-actions{margin-top:16px}
+.receipt-pair .pair-actions button{flex:1;min-height:44px}
+dialog.retake-choice{width:min(440px,94vw)}
+.retake-choice .choice-card{margin:12px 0;padding:12px;border-radius:12px;background:#fff1db}
+.retake-choice .choice-card button,.retake-choice>.shell-secondary{width:100%;margin-top:10px;min-height:44px}
+.retake-choice p{overflow-wrap:anywhere}
+@media(max-width:620px){.receipt-pair .pair-photos{grid-template-columns:1fr}.receipt-pair .pair-actions{flex-direction:column}.receipt-pair .pair-actions button{width:100%}}

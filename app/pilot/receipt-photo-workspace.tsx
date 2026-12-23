@@ -1,4 +1,5 @@
 "use client";
+import './receipt-duplicate-check.css';
 import {Camera,ImagePlus,Upload} from 'lucide-react';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {supabase} from '@/lib/supabase-browser';
@@ -10,6 +11,8 @@ import ReceiptImage from './receipt-image';
 import ReceiptOriginalDialog from './receipt-original-dialog';
 import ReceiptGallery from './receipt-gallery';
 import type {Json} from '@/lib/database.types';
+import {receiptRead,receiptReadRows} from '@/lib/receipt-read';
+import {taipeiDay,shiftDate,type GalleryPhoto} from '@/lib/receipt-gallery';
 import {readReceiptPhotoTasks} from './use-receipt-retake-feed';
 
 const rpcPhoto=async(action:string,store:string,data:Json={})=>{
@@ -17,6 +20,17 @@ const rpcPhoto=async(action:string,store:string,data:Json={})=>{
  if(result.error)throw result.error;
  return result.data;
 };
+async function submitReplacement(storeId:string,task:ReceiptPhotoTask,file:File,hash:string){
+   const prepared=await rpcPhoto('prepare',storeId,{request_id:task.id,sha256:hash,name:file.name,mime:file.type,size:file.size}) as {path?:string;stored?:boolean;completed?:boolean};
+   if(!prepared.completed){
+    if(!prepared.path)throw Error('ORIGINAL_UPLOAD_INCOMPLETE');
+    if(!prepared.stored){const upload=await supabase.storage.from('receipt-documents').upload(prepared.path,file,{contentType:file.type,upsert:false});if(upload.error){const retry=await rpcPhoto('prepare',storeId,{request_id:task.id,sha256:hash,name:file.name,mime:file.type,size:file.size}) as {stored?:boolean};if(!retry.stored)throw upload.error;}}
+    const completed=await rpcPhoto('complete',storeId,{request_id:task.id}) as {completed?:boolean;queued?:boolean;batch_id?:string};
+    if(completed.completed!==true)throw Error('PHOTO_RETAKE_UNCONFIRMED');
+    // The durable SQL queue owns progress, even if this wake-up fails or the user leaves.
+    if(completed.queued)void supabase.functions.invoke('enqueue-receipt-ocr',{body:{batchId:task.batch_id}});
+   }
+}
 export function ReceiptPhotoTasks({storeId,batchId,readOnly=false,onChanged}:{storeId:string;batchId?:string;readOnly?:boolean;onChanged?:()=>void}){
  const [tasks,setTasks]=useState<ReceiptPhotoTask[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState('');
  const [notice,setNotice]=useState(''),[loaded,setLoaded]=useState(false);
@@ -39,8 +53,8 @@ export function ReceiptPhotoTasks({storeId,batchId,readOnly=false,onChanged}:{st
   let last=Date.now();
   const wake=()=>{if(document.visibilityState==='visible'&&document.hasFocus?.()!==false&&Date.now()-last>=12000){last=Date.now();run();}};
   const timer=setInterval(wake,30000);
-  window.addEventListener('focus',wake);
-  return()=>{flight.current?.abort();clearInterval(timer);window.removeEventListener('focus',wake);};
+  window.addEventListener('focus',wake);window.addEventListener('receipt-retake-change',run);
+  return()=>{flight.current?.abort();clearInterval(timer);window.removeEventListener('focus',wake);window.removeEventListener('receipt-retake-change',run);};
  },[refresh]);
  const paths=tasks.map(task=>task.path).join('|');
  useEffect(()=>{let active=true;if(!paths)return;void supabase.storage.from('receipt-documents').createSignedUrls(paths.split('|'),3600).then(({data})=>{if(active)setUrls(Object.fromEntries((data||[]).map(item=>[item.path||'',item.signedUrl||''])));});return()=>{active=false;};},[paths]);
@@ -48,15 +62,7 @@ export function ReceiptPhotoTasks({storeId,batchId,readOnly=false,onChanged}:{st
   if(!selected||lock.current)return;lock.current=true;setBusy(task.id);setError('');setNotice('');
   try{
    const file=await normalizeReceiptPhoto(selected),hash=await sha256(await file.arrayBuffer());
-   const prepared=await rpcPhoto('prepare',storeId,{request_id:task.id,sha256:hash,name:file.name,mime:file.type,size:file.size}) as {path?:string;stored?:boolean;completed?:boolean};
-   if(!prepared.completed){
-    if(!prepared.path)throw Error('ORIGINAL_UPLOAD_INCOMPLETE');
-    if(!prepared.stored){const upload=await supabase.storage.from('receipt-documents').upload(prepared.path,file,{contentType:file.type,upsert:false});if(upload.error){const retry=await rpcPhoto('prepare',storeId,{request_id:task.id,sha256:hash,name:file.name,mime:file.type,size:file.size}) as {stored?:boolean};if(!retry.stored)throw upload.error;}}
-    const completed=await rpcPhoto('complete',storeId,{request_id:task.id}) as {completed?:boolean;queued?:boolean;batch_id?:string};
-    if(completed.completed!==true)throw Error('PHOTO_RETAKE_UNCONFIRMED');
-    // The durable SQL queue owns progress, even if this wake-up fails or the user leaves.
-    if(completed.queued)void supabase.functions.invoke('enqueue-receipt-ocr',{body:{batchId:task.batch_id}});
-   }
+   await submitReplacement(storeId,task,file,hash);
    setTasks(current=>current.filter(row=>row.id!==task.id));
    setNotice('補拍已上傳，已接回原貨單。');
    window.dispatchEvent(new Event('receipt-retake-change'));
@@ -104,6 +110,37 @@ export function ReceiptUploadDuplicates({duplicates,onOpen,onDismiss}:{duplicate
  </p>;
 }
 
+function RetakeChoice({photos,tasks,busy,error,choose,cancel}:{photos:Photo[];tasks:ReceiptPhotoTask[];busy:boolean;error:string;
+ choose:(task?:ReceiptPhotoTask,photo?:Photo)=>void;cancel:()=>void}){
+ const ref=useRef<HTMLDialogElement>(null);
+ const [index,setIndex]=useState(0);
+ const [urls,setUrls]=useState<Record<string,string>>({});
+ useEffect(()=>{
+  ref.current?.showModal();
+  let active=true;
+  void supabase.storage.from('receipt-documents').createSignedUrls(tasks.map(t=>t.path),600).then(({data})=>{
+   if(active)setUrls(Object.fromEntries((data||[]).map(r=>[r.path||'',r.signedUrl||''])));
+  });
+  return ()=>{active=false;};
+ },[tasks]);
+ const photo=photos[index];
+ return <dialog className="retake-choice" ref={ref} aria-label="確認是否補拍" onCancel={e=>{e.preventDefault();if(!busy)cancel();}}>
+  <button type="button" className="text-button" disabled={busy} onClick={cancel}>返回</button>
+  <h2>有 {tasks.length} 張待重拍</h2>
+  <p>這是要補拍的貨單嗎？</p>
+  {photos.length>1&&<label>選擇要補回的照片　<select disabled={busy} value={index} onChange={e=>setIndex(Number(e.target.value))}>{photos.map((p,i)=><option key={p.hash} value={i}>第 {i+1} 張</option>)}</select></label>}
+  <ReceiptImage src={photo.preview} mime={photo.file.type} alt="本次上傳" style={{width:'100%',height:170,objectFit:'contain'}}/>
+  {error&&<p role="alert">{error}</p>}
+  {tasks.map(task=><div key={task.id} className="choice-card">
+   <b>{task.batch_number} · 第 {task.page} 張</b>
+   {urls[task.path]&&<ReceiptImage src={urls[task.path]} mime={task.mime} alt="退回的原單" style={{display:'block',width:'100%',height:115,objectFit:'contain'}}/>}
+   <p>退回原因　{photoRetakeInstructions[task.reason]} {task.note}</p>
+   <button type="button" className="shell-primary" disabled={busy} onClick={()=>choose(task,photo)}>是，補回原貨單</button>
+  </div>)}
+  <button type="button" className="shell-secondary" disabled={busy} onClick={()=>choose()}>{photos.length>1?'都不是，全部上傳為新貨單':'不是，上傳新貨單'}</button>
+ </dialog>;
+}
+
 export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返回首頁',onBack}:{storeId:string;batchId?:string;returnLabel?:string;onBack:()=>void}){
  const [gallery,setGallery]=useState(false);
  const [photos,setPhotos]=useState<Photo[]>([]),[same,setSame]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -112,10 +149,53 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
  useEffect(()=>{photoRef.current=photos;},[photos]);
  useEffect(()=>()=>photoRef.current.forEach(p=>URL.revokeObjectURL(p.preview)),[]);
  async function select(files:FileList|null){if(!files||lock.current)return;lock.current=true;setBusy(true);setMessage('');setDuplicates([]);const next=[...photoRef.current];let skipped=0;try{for(const selected of Array.from(files)){if(next.length>=10)break;const file=await normalizeReceiptPhoto(selected),hash=await sha256(await file.arrayBuffer());if(next.some(p=>p.hash===hash)){skipped++;continue;}next.push({file,hash,preview:URL.createObjectURL(file)});}setPhotos(next);if(skipped)setMessage(`已略過 ${skipped} 張重複照片。`);}catch(e){setPhotos(next);setMessage(receiptError(e));}finally{lock.current=false;setBusy(false);if(input.current)input.current.value='';if(camera.current)camera.current.value='';}}
- async function upload(){
+ const [pending,setPending]=useState<ReceiptPhotoTask[]>([]);
+ async function upload(decided=false,task?:ReceiptPhotoTask,photo?:Photo){
   if(lock.current||!photos.length)return;lock.current=true;setBusy(true);setMessage('');setDuplicates([]);
   const remaining:Photo[]=[],errors:string[]=[],repeated:(string|null)[]=[];let added=0;
   try{
+   // The upload manifest covers original files. Completed replacements live separately.
+   const controller=new AbortController(),today=taipeiDay();
+   const [open,gallery]=await Promise.all([
+    !decided||task?readReceiptPhotoTasks(storeId,controller.signal):Promise.resolve([]),
+    receiptRead(signal=>supabase.rpc('baihuayuan_receipt_gallery',{
+     p_store:storeId,p_from:shiftDate(today,-30),p_until:shiftDate(today,1),
+    }).abortSignal(signal),controller.signal)
+   ]);
+   const known=new Map<string,string>();
+   for(const image of receiptReadRows<GalleryPhoto>(gallery)){
+    const match=image.path.match(/^[^/]+\/([^/]+)\/retake-[^/]+-([a-f0-9]{64})$/i);
+    if(match)known.set(match[2].toLowerCase(),match[1]);
+   }
+   const selected=photo?[photo]:photos;
+   const already=selected.filter(item=>known.has(item.hash));
+   if(already.length){
+    setPending([]);
+    setDuplicates(already.map(item=>known.get(item.hash)!));
+    already.forEach(item=>URL.revokeObjectURL(item.preview));
+    const rest=photos.filter(item=>!already.includes(item));
+    setPhotos(rest);
+    if(rest.length<=1)setSame(false);
+    if(rest.length)setMessage('已略過重複的補拍照，請確認其餘照片後再上傳。');
+    window.dispatchEvent(new Event('receipt-retake-change'));
+    return;
+   }
+   if(!decided||task){
+    if(task&&photo){
+     if(!open.some(t=>t.id===task.id&&t.batch_id===task.batch_id)){
+      setPending(open);setMessage('此筆重拍已處理，照片仍保留，請核對後再上傳。');return;
+     }
+     await submitReplacement(storeId,task,photo.file,photo.hash);
+     URL.revokeObjectURL(photo.preview);
+     setPhotos(photos.filter(p=>p.hash!==photo.hash));setPending([]);
+     if(photos.length<=2)setSame(false);
+     setMessage('已補回原貨單，未新增貨單。'+(photos.length>1?'其餘照片仍待上傳。':''));
+     window.dispatchEvent(new Event('receipt-retake-change'));
+     return;
+    }
+    if(open.length){setPending(open);return;}
+   }
+   setPending([]);
    for(const group of receiptGroups(photos,same)){
     try{
      const result=await uploadReceiptPhotoGroup(supabase,storeId,group,same,true);
@@ -125,7 +205,7 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
    photos.filter(p=>!remaining.includes(p)).forEach(p=>URL.revokeObjectURL(p.preview));setPhotos(remaining);
    setDuplicates(repeated);
    setMessage(errors.length?`已收到 ${added} 張貨單，${errors.length} 張尚未完成，請重試上傳。${errors[0]}`:added?`已收到 ${added} 張貨單。可離開此頁，資料由行政核對。`:'');
-  }finally{lock.current=false;setBusy(false);}
+  }catch(e){setMessage(task?receiptError(e):'未能確認重拍狀態，照片已保留。請重新核對後再試。');}finally{lock.current=false;setBusy(false);}
  }
  if(batchId)return <div className="receipt-photo-page"><button type="button" className="shell-back" onClick={onBack}>{returnLabel}</button><h1>貨單補拍</h1><ReceiptPhotoTasks storeId={storeId} batchId={batchId}/></div>;
  return <div className="receipt-photo-page"><button type="button" className="shell-back" disabled={busy} onClick={onBack}>{returnLabel}</button><h1>進貨</h1>
@@ -140,6 +220,7 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
     <button type="button" className="shell-primary full" disabled={busy} onClick={()=>void upload()}>{busy?'上傳中…':'確認上傳'}</button></>}
    <small>一次最多 10 張</small>
   </section>{message&&<p className="shell-note" role="status">{message}</p>}
+  {!!pending.length&&!!photos.length&&<RetakeChoice tasks={pending} photos={photos} busy={busy} error={message} cancel={()=>setPending([])} choose={(task,photo)=>void upload(true,task,photo)}/>}
   <ReceiptUploadDuplicates duplicates={duplicates} onOpen={setOriginalId} onDismiss={()=>setDuplicates([])}/>
   {originalId&&<ReceiptOriginalDialog key={originalId} batchId={originalId} onClose={()=>setOriginalId(null)}/>}
   <ReceiptPhotoTasks storeId={storeId}/></>}

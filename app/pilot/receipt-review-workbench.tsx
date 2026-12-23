@@ -19,6 +19,8 @@ import {ingredientHistoryCutoff,isHistoricalIngredientSource} from '@/lib/ingred
 import UnitSelect from './unit-select';
 import {costingUnits} from '@/lib/operations-sheet';
 import ReceiptSourceViewer from './receipt-source-viewer';
+import ReceiptDuplicateCheck,{type DuplicateCheck} from './receipt-duplicate-check';
+import {receiptDuplicateMatches,type DuplicateInput} from '@/lib/receipt-review';
 import ReceiptRetakeDialog from './receipt-retake-dialog';
 import {pendingReceiptPurchases,receiptError,receiptReviewFields,type ReceiptField} from '@/lib/receipt-workflow';
 import {catalogOriginalPrice,resolvePendingQuotes,supplierReceiptCategories,supplierReceiptCategory,supplierItems,applySupplierItem,applySharedReceiptProduct,keepReceiptProductName,matchSharedReceiptProducts,sameReceiptProduct,matchSupplierItems,matchReceiptSuppliers,exactReceiptSupplier,itemsForSupplier,receiptItemQuery,type ReceiptSupplierChoice,type SharedReceiptProduct,type SupplierItem} from '@/lib/receipt-supplier-items';
@@ -268,6 +270,27 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  function close(){if(lock.current)return;if(dirty&&!window.confirm('還有未儲存修正。確定捨棄並關閉？'))return;onClose();}
  function navigate(id:string|null|undefined){if(!id||lock.current||!onNavigate)return;if(dirty){void save(false,false,false,id);return;}onNavigate(id);}
  function reloadData(){if(lock.current)return;if(row){void readRecognition();return;}setError('');setReload(n=>n+1);}
+ async function checkDuplicate(input:DuplicateInput){
+  if(!row||row.record_state!=='LIVE'||row.received_at||row.receipt_status==='COMPLETED'||row.review_completed||row.entry_completed)return true;
+  const supplier=input.header.supplier_name;
+  if(!supplier||(!input.header.document_number&&(!input.header.receipt_date||!input.total)))return true;
+  lock.current=true;setSaving(true);setError('');refreshEpoch.current++;
+  let choice:'keep'|'exclude'|'cancel'='cancel';
+  try{
+   const existing=await readScopedReceiptAccounts(targetStore,new AbortController().signal,'','',supplier);
+   if(!alive.current)return false;
+   const matches=receiptDuplicateMatches(batchId,input,existing);
+   if(!matches.length)return true;
+   choice=await new Promise<'keep'|'exclude'|'cancel'>(decide=>setComparison({store:targetStore,current:row,input,matches,decide}));
+  }catch{
+   if(alive.current)setError('重複貨單比對暫時失敗，尚未儲存。請再試一次。');
+  }finally{
+   lock.current=false;
+   if(alive.current){setComparison(undefined);setSaving(false);}
+  }
+  if(choice==='exclude'&&alive.current)await deleteDuplicate();
+  return alive.current&&choice==='keep';
+ }
  async function save(checked:boolean,next:boolean,finished=false,targetId?:string,continuePhoto=false){
   setPendingUnit(undefined);
   if(!row||!draft||lock.current)return;
@@ -300,6 +323,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
    data=reviewPayload(row,prepared,checked);
    if(confirming)data={...data,entry_completed:true,review_completed:true};
   }catch(e){setError(e instanceof Error?e.message:'請檢查輸入');return;}
+  if(!await checkDuplicate(data))return;
   if(continuePhoto){await samePhoto(data);return;}
   const key=JSON.stringify({storeId,batchId,targetStore,data});if(retry.current?.key!==key)retry.current={key,id:crypto.randomUUID()};lock.current=true;setAction(targetStore!==storeId?'move':'save');setSaving(true);setError('');refreshEpoch.current++;setCandidate(null);
   try{const saved=await (targetStore!==storeId?correctReceiptStore(storeId,batchId,targetStore,data,retry.current.id):saveReceiptReview(storeId,batchId,data,retry.current.id,!!(row.review_completed||row.entry_completed||row.received_at)));if(!alive.current)return;retry.current=null;draftRef.current={dirty:false,row:saved};setRow(saved);if(manualEntry&&(confirming||saved.review_completed||saved.entry_completed||saved.received_at)){
@@ -320,6 +344,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
   if(!row||!draft||lock.current||!onNavigate||!allowSamePhoto||!row.can_edit||row.record_state!=='LIVE')return;
   if(targetStore!==storeId){setError('請先儲存門市變更，再新增同照片貨單。');return;}
   let data:ReturnType<typeof reviewPayload>|null=completed??null;try{if(!completed&&dirty)data=reviewPayload(row,withCategoryDefaults(receiptEntryDraft(draft),row),false);}catch(e){setError(e instanceof Error?e.message:'請檢查輸入');return;}
+  if(!completed&&data&&!await checkDuplicate(data))return;
   const key=JSON.stringify({storeId,batchId,data});if(samePhotoRetry.current?.key!==key)samePhotoRetry.current={key,id:crypto.randomUUID()};
   lock.current=true;setAction('same-photo');setSaving(true);setError('');refreshEpoch.current++;
   try{const result=await createReceiptSamePhoto(storeId,batchId,data,samePhotoRetry.current.id);if(!alive.current)return;samePhotoRetry.current=null;onSaved(result.source_account,false);onSaved(result.account,false);onNavigate(result.account.batch_id,result.account);}
@@ -548,6 +573,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  const [registered,setRegistered]=useState<{batch:string;key:string;code:string}>();
  const [pendingUnit,setPendingUnit]=useState<{key:string;name:string;supplier:string;batch:string}>();
  const [registering,setRegistering]=useState<string>();
+ const [comparison,setComparison]=useState<DuplicateCheck>();
  const creating=newName!==null;
  const candidateName=(newName??supplierName).trim();
  const existingChoice=exactReceiptSupplier(supplierChoices,candidateName);
@@ -1030,6 +1056,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
      :!entryCompleted&&<button type="button" className="shell-primary" disabled={saving||readOnly||pendingRetake||!!retakeReadError} onClick={()=>void save(false,!!nextId&&!!onNavigate,true)}>{nextId&&onNavigate?'完成建檔並下一張 →':'完成建檔'}</button>}
    </div>
   </footer>}
+  {comparison&&<ReceiptDuplicateCheck check={comparison} canExclude={canRemoveDuplicate&&!receiptFinanceSent(comparison.current)&&targetStore===storeId}/>}
   {retakePage&&<ReceiptRetakeDialog key={retakePage} storeId={storeId} documentId={retakePage} documents={retakeDocuments}
    imageUrls={urls} blocked={dirty?'請先儲存目前明細，再退回重拍。':!retakeAllowed?'貨單狀態已變更，請重新讀取。':''}
    onClose={()=>setRetakePage('')} onRequested={(documentId,alreadyRequested)=>{

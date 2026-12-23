@@ -380,3 +380,22 @@ export function distributeReceiptDiscount(draft:ReviewDraft,kind:'PERCENT'|'AMOU
  });
  return {...next,lines};
 }
+
+// Candidates come from a fresh, store-scoped accounting read. A match requires a human decision.
+export type DuplicateInput=Pick<ReturnType<typeof reviewPayload>,'header'|'total'>;
+export function receiptDuplicateMatches(batch:string,input:DuplicateInput,rows:ReviewAccount[]){
+ const key=(s?:string|null)=>(s||'').normalize('NFKC').replace(/\s+/g,'').toUpperCase();
+ const supplier=key(input.header.supplier_name),number=key(input.header.document_number);
+ const date=accountDate(input.header.receipt_date),amount=input.total;
+ const seen=new Set([batch]);
+ return rows.flatMap(other=>{
+  if(!supplier||['未提供','供應商待補','待辨識','尚未識別供應商'].includes(supplier)||
+     other.record_state!=='LIVE'||seen.has(other.batch_id)||supplier!==key(other.supplier_name))return [];
+  const sameNumber=!!number&&!['無','-','N/A','未提供'].includes(number)&&number===key(other.document_number);
+  const sameAmount=!!date&&date===accountDate(other.receipt_date)&&amount!==null&&amount>0&&
+    other.total!=null&&Math.round(other.total*100)===Math.round(amount*100);
+  if(!sameNumber&&!sameAmount)return [];
+  seen.add(other.batch_id);
+  return [{other,sameNumber}];
+ }).sort((a,b)=>Number(b.sameNumber)-Number(a.sameNumber));
+}
