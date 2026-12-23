@@ -15,7 +15,7 @@ import {supplierItems,matchSupplierItems,type SupplierItem} from '@/lib/receipt-
 import ReceiptReviewWorkbench from "./receipt-review-workbench";
 import "./receipt-detail-list.css";
 import {receiptFinanceSent,receiptMissingPrices,receiptReceiveError,reviewDraft} from '@/lib/receipt-review';
-import ReceiptSupplierInbox from "./receipt-supplier-inbox";
+import {RetakeInbox as ReceiptSupplierInbox} from "./receipt-supplier-inbox";
 import {type ReceiptInboxRow,type ReceiptEntryProgress} from "@/lib/receipt-supplier-inbox";
 import {supplierNameKey} from "@/lib/supplier-prices";
 import {receiptRead,receiptReadError,receiptReadRows} from "@/lib/receipt-read";
@@ -831,7 +831,7 @@ function ReceivingWorkspace({
           </div>;
         })}
       </details>}
-      {page === "inbox" && !fieldRole && <ReceiptSupplierInbox key={storeId}
+      {page === "inbox" && !fieldRole && <ReceiptSupplierInbox key={storeId} storeId={storeId}
         progress={entryProgress} progressError={entryProgressError} rows={inboxError?[]:inbox.filter(row=>recordState(row.batch_id)==='LIVE')}
         loading={loading||refreshing} error={inboxError} busy={busy}
         onRefresh={refresh} onDownload={row=>{setDownloadOriginal(true);setOriginalId(row.batch_id);}} onOpen={row=>{setDownloadOriginal(false);setOriginalId(row.batch_id);}} onDetails={(row,queue)=>openEntry(row.batch_id,queue)} onUpload={()=>setPage('upload')}/>}

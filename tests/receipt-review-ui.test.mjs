@@ -932,3 +932,11 @@ test('shared product cannot preempt the CP catalog and old titles resolve to the
   assert.deepEqual([line.ingredient_code,line.product_name,line.unit_price],['CP-9000','測試新品名','100']);
  }
 });
+
+test('replacement photo cannot start a second batch from either action',()=>{
+ const x=harness({manualEntry:true,onNavigate:()=>{}});
+ x.states[0]={...row,documents:[{id:'page',path:'org/batch/retake-abc',retaken_at:'2026-12-23T00:00:00Z'}]};
+ assert.equal(x.button('同照片新增貨單'),undefined);
+ assert.equal(x.button('儲存・同照再建'),undefined);
+ assert.ok(x.button('儲存'));
+});

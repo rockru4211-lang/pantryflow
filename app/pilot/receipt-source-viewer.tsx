@@ -5,7 +5,7 @@ import {readReceiptPhoto} from '@/lib/receipt-source-load';
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import ReceiptImage from "./receipt-image";
 
-export type ReceiptSourceDocument = {id:string;name:string;path:string;mime_type:string;page_order:number};
+export type ReceiptSourceDocument = {id:string;name:string;path:string;mime_type:string;page_order:number;original_path?:string;original_mime?:string;original_name?:string;retaken_at?:string};
 
 export default function ReceiptSourceViewer({documents,imageUrls,onUrls,documentAction}:{
   documents:ReceiptSourceDocument[];
@@ -20,7 +20,32 @@ export default function ReceiptSourceViewer({documents,imageUrls,onUrls,document
   const drag=useRef<{x:number;y:number;left:number;top:number}|null>(null);
   const pages=[...documents].sort((a,b)=>a.page_order-b.page_order);
   const index=Math.min(selected,Math.max(0,pages.length-1));
-  const page=pages[index];
+  const selectedPage=pages[index];
+  const replacement=selectedPage?.path?.includes('/retake-');
+  const [source,setSource]=useState<{id:string;path:string;mime_type:string;name:string}>();
+  const [originalError,setOriginalError]=useState('');
+  const [originalAttempt,retryOriginal]=useState(0);
+  const documentId=replacement?selectedPage.id:'';
+  useEffect(()=>{
+    if(!documentId)return;
+    const controller=new AbortController();
+    void supabase.from('receipt_documents').select('id,storage_path,mime_type,original_filename')
+      .eq('id',documentId).abortSignal(controller.signal).single().then(({data,error})=>{
+        if(controller.signal.aborted)return;
+        if(error||!data||data.storage_path===selectedPage.path){setOriginalError(documentId);return;}
+        setOriginalError('');
+        setSource({id:data.id,path:data.storage_path,mime_type:data.mime_type||'',name:data.original_filename||'原始照片'});
+      });
+    return ()=>controller.abort();
+  },[documentId,originalAttempt,selectedPage?.path]);
+  const latest=replacement&&source?.id===documentId&&source.path!==selectedPage.path?
+    {...selectedPage,original_path:source.path,original_mime:source.mime_type,original_name:source.name}:selectedPage;
+  const [originalFor,setOriginalFor]=useState('');
+  const original=!!latest?.original_path&&originalFor===latest.path;
+  const page=original?{...latest,path:latest.original_path!,mime_type:latest.original_mime||latest.mime_type,name:latest.original_name||latest.name}:latest;
+  function switchPhoto(showOriginal:boolean){
+    setOriginalFor(showOriginal?latest.path:'');setDecodeRetry(false);setAttempt(0);setZoom(1);setRotation(0);
+  }
   const path=page?.path||'';
   const [attempt,setAttempt]=useState(0);
   const [state,setState]=useState<{path:string;url?:string;retry?:boolean;failed?:boolean}>();
@@ -64,12 +89,18 @@ export default function ReceiptSourceViewer({documents,imageUrls,onUrls,document
   if(!page)return <p className="receipt-source-empty">這張貨單沒有可顯示的原始檔案。</p>;
   return <div className="receipt-source-viewer">
     <div className="receipt-source-tools">
-      <label>原始檔案<select aria-label="選擇原始貨單" value={index} onChange={event=>{setSelected(Number(event.target.value));setDecodeRetry(false);setAttempt(0);setZoom(1);setRotation(0);}}>
+      <label>原始檔案<select aria-label="選擇原始貨單" value={index} onChange={event=>{setOriginalFor('');setSelected(Number(event.target.value));setDecodeRetry(false);setAttempt(0);setZoom(1);setRotation(0);}}>
         {pages.map((document,i)=><option key={document.id} value={i}>第 {i+1} / {pages.length} 張・{document.name}</option>)}
       </select></label>
       {url&&<a href={url} target="_blank" rel="noreferrer">另開原檔</a>}
       <button type="button" className="shell-secondary" onClick={()=>{setDecodeRetry(false);setAttempt(n=>n+1);}}>重新載入照片</button>
-      {documentAction?.(page)}
+      {!original&&documentAction?.(page)}
+      {replacement&&<div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:6,width:'100%'}}>
+       <strong style={{background:'#a94708',color:'white',borderRadius:6,padding:'5px 9px'}}>已重拍</strong>
+       {latest.retaken_at&&<small>{new Date(latest.retaken_at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})} 補拍</small>}
+       {originalError===documentId&&<button type="button" onClick={()=>retryOriginal(n=>n+1)}>重試讀取原圖</button>}
+       {[false,true].map(old=><button type="button" key={String(old)} disabled={old&&!latest.original_path} aria-pressed={original===old} className={original===old?'shell-primary':'shell-secondary'} onClick={()=>switchPhoto(old)}>{old?'原始照片':'最新照片'}</button>)}
+      </div>}
     </div>
     {!pdf&&<div className="receipt-source-zoom" aria-label="原單縮放">
       <button type="button" disabled={zoom<=1} onClick={()=>setZoom(value=>Math.max(1,value-.25))} aria-label="縮小原單">−</button>

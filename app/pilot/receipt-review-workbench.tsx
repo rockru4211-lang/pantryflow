@@ -291,7 +291,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
    setSupplierOpen(true);setError('請選擇已有的供應商，或選好分類並建立新供應商。可先儲存草稿。');return;
   }
   if(confirming&&!draft.entryMetadata?.equipment&&pendingReceiptPurchases(uncertainFields).length){setError('請先核對待確認品項，逐筆加入明細或略過。');return;}
-  if(confirming&&retakePending.length){setError(receiptError('PHOTO_RETAKE_REQUIRED'));return;}
+  if((confirming||checked||continuePhoto)&&(retakePending.length||retakeReadError)){setError(receiptError('PHOTO_RETAKE_REQUIRED'));return;}
   let data:ReturnType<typeof reviewPayload>&{entry_completed?:boolean;review_completed?:boolean};
   try{
    const classified=withCategoryDefaults(catalogSupplier&&localStore&&draft.supplier!==row.supplier_name?{...resolvedDraft,supplier:catalogSupplier.name}:resolvedDraft,row);
@@ -317,7 +317,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  }
  const samePhotoRetry=useRef<{key:string;id:string}|null>(null);
  async function samePhoto(completed?:ReturnType<typeof reviewPayload>){
-  if(!row||!draft||lock.current||!onNavigate||!row.can_edit||row.record_state!=='LIVE')return;
+  if(!row||!draft||lock.current||!onNavigate||!allowSamePhoto||!row.can_edit||row.record_state!=='LIVE')return;
   if(targetStore!==storeId){setError('請先儲存門市變更，再新增同照片貨單。');return;}
   let data:ReturnType<typeof reviewPayload>|null=completed??null;try{if(!completed&&dirty)data=reviewPayload(row,withCategoryDefaults(receiptEntryDraft(draft),row),false);}catch(e){setError(e instanceof Error?e.message:'請檢查輸入');return;}
   const key=JSON.stringify({storeId,batchId,data});if(samePhotoRetry.current?.key!==key)samePhotoRetry.current={key,id:crypto.randomUUID()};
@@ -702,6 +702,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
  const retakeAllowed=!!row&&!readOnly&&!receivingLocked&&row.receipt_status!=='COMPLETED'&&!row.checked_at&&!receiptFinanceSent(row);
  const retakeDocuments=row?.documents?.filter(document=>!retakePending.includes(document.id))||[];
  const pendingRetake=retakePending.length>0;
+ const allowSamePhoto=!pendingRetake&&!retakeReadError&&!row?.review_completed&&!row?.entry_completed&&!row?.received_at&&row?.receipt_status!=='COMPLETED'&&!row?.documents?.some(doc=>doc.path?.includes('/retake-')||'retaken_at' in doc);
  const catalogRows=draft?.lines.filter(canExcludeReceiptCatalogLine)||[];
  const pendingPurchases=pendingReceiptPurchases(uncertainFields);
  const canTidyLines=!!row&&!readOnly&&!receivingLocked&&row.receipt_status!=='COMPLETED'&&targetStore===storeId;
@@ -811,7 +812,7 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
        {!equipment&&<button type="button" className="shell-secondary" aria-expanded={discountOpen} disabled={saving||readOnly} onClick={toggleDiscount}>{discountOpen?'收起折扣':'折扣'}</button>}
       <ReceiptEntryMore key={batchId} storeId={storeId} batchId={batchId} disabled={saving||readOnly} hasSavedData={!!row.edit_revision||!!row.received_at||row.receipt_status==='COMPLETED'||row.lines.length>0} showPhotoRequest={false} onResult={()=>void readRecognition()}>
        <button type="button" className="receipt-more-row" data-close-receipt-more aria-expanded={extraColumns} onClick={()=>setExtraColumns(v=>!v)}>{extraColumns?'收起其他欄位':equipment?'貨單號碼':'包裝、分類、備註與寄庫'}</button>
-       {!readOnly&&onNavigate&&!!row.documents?.length&&<button type="button" className="receipt-more-row" data-close-receipt-more disabled={saving} onClick={()=>void samePhoto()}>同照片新增貨單</button>}
+       {allowSamePhoto&&!readOnly&&onNavigate&&!!row.documents?.length&&<button type="button" className="receipt-more-row" data-close-receipt-more disabled={saving} onClick={()=>void samePhoto()}>同照片新增貨單</button>}
       </ReceiptEntryMore>
      </div>
     </div>
@@ -1023,10 +1024,10 @@ export default function ReceiptReviewWorkbench({storeId,batchId,initialRowKey,ne
    </div>
    <div>
     <button type="button" className="shell-secondary" disabled={saving||readOnly} onClick={()=>void save(false,false)}>儲存</button>
-    {!entryCompleted&&!pendingRetake&&!readOnly&&onNavigate&&targetStore===storeId&&!!row?.documents?.length&&<button type="button" className="shell-secondary" disabled={saving} onClick={()=>void save(false,false,true,undefined,true)}>儲存・同照再建</button>}
+    {allowSamePhoto&&!entryCompleted&&!pendingRetake&&!readOnly&&onNavigate&&targetStore===storeId&&!!row?.documents?.length&&<button type="button" className="shell-secondary" disabled={saving} onClick={()=>void save(false,false,true,undefined,true)}>儲存・同照再建</button>}
     {(pendingRetake||entryCompleted)&&nextId&&onNavigate
      ?<button type="button" className="shell-secondary" disabled={saving} onClick={()=>navigate(nextId)}>下一張 →</button>
-     :!entryCompleted&&<button type="button" className="shell-primary" disabled={saving||readOnly||pendingRetake} onClick={()=>void save(false,!!nextId&&!!onNavigate,true)}>{nextId&&onNavigate?'完成建檔並下一張 →':'完成建檔'}</button>}
+     :!entryCompleted&&<button type="button" className="shell-primary" disabled={saving||readOnly||pendingRetake||!!retakeReadError} onClick={()=>void save(false,!!nextId&&!!onNavigate,true)}>{nextId&&onNavigate?'完成建檔並下一張 →':'完成建檔'}</button>}
    </div>
   </footer>}
   {retakePage&&<ReceiptRetakeDialog key={retakePage} storeId={storeId} documentId={retakePage} documents={retakeDocuments}

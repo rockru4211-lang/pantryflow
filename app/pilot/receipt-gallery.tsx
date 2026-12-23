@@ -55,7 +55,7 @@ function Viewer({rows,start,close}:{rows:GalleryPhoto[];start:number;close:()=>v
   onKeyDown={e=>{if(e.key==='ArrowLeft')move(index-1);if(e.key==='ArrowRight')move(index+1);}}>
   <button type="button" className="rg-close" onClick={close} aria-label="關閉"><X/></button>
   <strong>{index+1} / {rows.length}</strong>
-  <div>{dateLabel(taipeiDay(Date.parse(photo.uploaded)))} {clock.format(new Date(photo.uploaded))}<br/>{photo.uploader} 上傳 {photo.retake?'・需重拍':''}</div>
+  <div>{dateLabel(taipeiDay(Date.parse(photo.uploaded)))} {clock.format(new Date(photo.uploaded))}<br/>{photo.uploader} 上傳 {photo.retake?'・待重拍':photo.path.includes('/retake-')?'・已重拍':''}</div>
   <div className="rg-stage" key={photo.id}
    onTouchStart={e=>{
     const [a,b]=Array.from(e.touches);
@@ -104,7 +104,7 @@ function Album({storeId,filter,custom}:{storeId:string;filter:string;custom:stri
    byUploadDay(photos).map(([day,rows])=><section key={day} className="rg-day">
     <header><strong>{dateLabel(day)}</strong><span>共 {rows.length} 張</span></header>
     <div>{rows.map((photo,start)=><button key={photo.id} type="button" onClick={()=>setSelected({rows,start})}>
-     <Photo photo={photo}/>{photo.retake&&<b>需重拍</b>}
+     <Photo photo={photo}/>{photo.retake?<b>待重拍</b>:photo.path.includes('/retake-')&&<b style={{background:'#a94708',color:'white'}}>已重拍</b>}
      <span>{clock.format(new Date(photo.uploaded))} {photo.uploader}</span>
     </button>)}</div>
    </section>)}

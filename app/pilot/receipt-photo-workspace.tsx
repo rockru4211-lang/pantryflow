@@ -70,11 +70,12 @@ export function ReceiptPhotoTasks({storeId,batchId,readOnly=false,onChanged}:{st
   {notice&&<p className="shell-note" role="status">{notice}</p>}
   {tasks.map(task=><article key={task.id} className="shell-card" style={{marginBottom:12}}>
    {urls[task.path]&&<ReceiptImage src={urls[task.path]} mime={task.mime} alt={`需要重拍：${task.name} 第 ${task.page} 張`} style={{maxWidth:'100%',height:150,objectFit:'contain'}}/>}
-   <strong>{task.name}・第 {task.page} 張</strong>
+   <strong style={{color:'#a42121',background:'#ffe3df',padding:'4px 8px',borderRadius:6,marginRight:6}}>待重拍</strong><strong>{task.name}・第 {task.page} 張</strong>
    <div><small>{task.batch_number}</small></div>
-   <p>{photoRetakeInstructions[task.reason]}</p>
+   <p><b>退回原因　</b>{photoRetakeInstructions[task.reason]}</p>
    {task.note&&<p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{task.note}</p>}
    {readOnly?<small>待門市補拍，照片會接回這張貨單。</small>:<label className="shell-secondary" style={{display:'inline-block'}}>{busy===task.id?'上傳中…':'重拍並上傳'}<input type="file" accept={receiptPhotoAccept} disabled={!!busy} aria-label={`重拍第 ${task.page} 張`} style={{display:'block',maxWidth:'100%',marginTop:8}} onChange={event=>{void replace(task,event.target.files?.[0]);event.target.value='';}}/></label>}
+   {!readOnly&&<small style={{display:'block'}}>補拍後會更新這張貨單，無需另行上傳。</small>}
   </article>)}
   {!tasks.length&&!error&&!readOnly&&<p className="shell-note" role="status">{loaded?'目前沒有需要重拍的貨單。':'正在讀取重拍待辦…'}</p>}
  </section>;

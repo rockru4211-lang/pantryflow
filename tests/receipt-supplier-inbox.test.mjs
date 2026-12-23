@@ -98,3 +98,25 @@ test('manual saved details suppress stale recognition labels and pending supplie
  assert.match(html,/已有明細/);assert.doesNotMatch(html,/人工建檔中|等待辨識|已送對帳/);
  assert.ok(html.indexOf('aria-label="供應商待補"')<html.indexOf('aria-label="大永行銷有限公司"'));
 });
+
+test('retakes remain one batch, pending wins over older photos, completed entries only edit',()=>{
+ const photo={...row('retake'),line_count:0,retaken_at:'2026-09-10T00:00:00Z'};
+ const latest=render({rows:[photo,photo]});
+ assert.equal((latest.match(/>已重拍</g)||[]).length,1);
+ assert.match(latest,/>開始建檔</);
+ const waiting=render({rows:[{...photo,retake_pending:true}]});
+ assert.match(waiting,/>待重拍</);
+ assert.match(waiting,/disabled="">等待補拍</);
+ assert.doesNotMatch(waiting,/>已重拍<|>開始建檔</);
+ const complete=render({rows:[photo],progress:{retake:{reviewCompleted:true}}});
+ assert.match(complete,/>已建檔</);
+ assert.match(complete,/>查看／修改</);
+ assert.doesNotMatch(complete,/>開始建檔</);
+});
+
+test('replacement index preserves latest upload time and open requests take priority',()=>{
+ const photos=['2026-12-23','2026-12-16'].map(uploaded=>({path:'org/b/retake-123',uploaded}));
+ const index=inbox.indexReceiptRetakes([...photos,{path:'org/c/original',uploaded:'2026-12-25'}],[{batch_id:'b'}]);
+ assert.equal(index.size,1);
+ assert.deepEqual(index.get('b'),{retaken_at:'2026-12-23',retake_pending:true});
+});

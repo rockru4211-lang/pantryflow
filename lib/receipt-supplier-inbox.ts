@@ -1,6 +1,6 @@
 export type ReceiptInboxState='FILE_MISSING'|'OCR_FAILED'|'PROCESSING'|'NEEDS_REVIEW'|'COMPLETE'|'RECEIVED';
 export type ReceiptInboxRow={
- batch_id:string;batch_number:string;uploaded_at:string;work_date:string;status:string;
+ retake_pending?:boolean;retaken_at?:string|null;batch_id:string;batch_number:string;uploaded_at:string;work_date:string;status:string;
  page_count:number;stored_page_count:number;job_status:string|null;run_status:string|null;attempt_count:number;
  last_error:string|null;supplier_name:string;raw_supplier_name?:string;supplier_id?:string|null;receipt_date:string;
  ocr_wait_reason?:string|null;retry_at?:string|null;
@@ -85,4 +85,16 @@ export function inboxEntryLabel(row:ReceiptInboxRow,progress?:ReceiptEntryProgre
 /** Presence of named detail lines, independent of OCR, price completion and finance. */
 export function inboxHasDetails(row:ReceiptInboxRow,progress?:ReceiptEntryProgress){
  return progress?.hasDetails??row.line_count>0;
+}
+
+export function indexReceiptRetakes(photos:{path:string;uploaded:string}[],pending:{batch_id:string}[]){
+ const result=new Map<string,Pick<ReceiptInboxRow,'retake_pending'|'retaken_at'>>();
+ for(const photo of photos){
+  const batch=photo.path.match(/^[^/]+\/([^/]+)\/retake-[^/]+$/)?.[1];
+  if(!batch)continue;
+  const previous=result.get(batch)?.retaken_at;
+  if(!previous||Date.parse(photo.uploaded)>Date.parse(previous))result.set(batch,{retaken_at:photo.uploaded});
+ }
+ for(const task of pending)result.set(task.batch_id,{...result.get(task.batch_id),retake_pending:true});
+ return result;
 }
