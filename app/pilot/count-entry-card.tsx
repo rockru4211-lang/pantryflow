@@ -27,7 +27,7 @@ export default function CountEntryCard({ name, receiptName, code, custodyHint, u
     {swipe&&<button type="button" className="count-swipe-remove" aria-label={`移除 ${name}`} tabIndex={revealed&&!disabled?0:-1} disabled={disabled} onClick={async()=>{if(!disabled&&await onRemove?.())setRevealed(false);}}>移除</button>}
     <article className={`shell-card count-item-card${compact ? " is-compact" : ""}`}>
     <header className="count-item-heading">
-      <details className="count-item-more"><summary><strong>{name}</strong>{secondaryName&&secondaryName.normalize('NFKC')!==name.trim().normalize('NFKC')&&<small className="count-item-receipt-name">{secondaryName}</small>}{code&&<small className="count-item-code">{code}</small>}</summary><small>{supplier || "廠商未提供"}{specification ? `｜${specification}` : ""}</small></details>
+      <details className="count-item-more"><summary><strong>{name}</strong>{secondaryName&&secondaryName.normalize('NFKC')!==name.trim().normalize('NFKC')&&<small className="count-item-receipt-name">{secondaryName}</small>}{code&& !/^(BH-|F\d)/i.test(code)&&<small className="count-item-code">{code}</small>}</summary><small>{supplier || "廠商未提供"}{specification ? `｜${specification}` : ""}</small></details>
       {compact && showOpening && <small className="count-item-opening">期初：{opening?.quantity == null ? "未提供" : `${opening.quantity} ${opening.unit}`}</small>}
       <div className="count-item-editor">{typeof editor === "function" ? editor(() => setNoteOpen(true)) : editor}</div>
     </header>

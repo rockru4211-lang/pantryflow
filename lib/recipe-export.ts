@@ -53,6 +53,9 @@ export function exportLineUnitCost(card:RecipeCard,line:RecipeLine):number|null{
 }
 const numberText=(n:number|null,digits=2)=>n===null?'待補齊':n.toLocaleString('zh-TW',{maximumFractionDigits:digits,minimumFractionDigits:digits});
 export function escapeRecipeHtml(value:unknown){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));}
+function exportName(line:RecipeLine,workspace:RecipeWorkspace){
+ return (!line.recipe_id&&workspace.purchaseCatalogCodes?.[recipeLineCode(line,workspace)]?.name)||line.name;
+}
 function exportCode(line:RecipeLine,workspace:RecipeWorkspace){
  const code=recipeLineCode(line,workspace);
  return !code||code==='—'||code==='待對應'?'未編號':code;
@@ -61,7 +64,7 @@ export function recipePrintHtml(storeName:string,workspace:RecipeWorkspace,ids:s
  const e=escapeRecipeHtml,entries=recipeExportEntries(workspace,ids);
  const sections=entries.map(entry=>{
   const {card}=entry,doc=card.document,summary=exportSummary(entry),cost=card.cost;
-  const rows=doc.lines.map(line=>`<tr><td>${e(exportCode(line,workspace))}</td><td>${e(line.name)}</td><td class="num">${e(line.quantity||'待填')} ${e(line.unit)}</td>${includeCost?`<td class="num">${e(numberText(exportLineUnitCost(card,line),4))}<br><small>元／${e(line.unit)}</small></td><td class="num">${e(numberText(cost.lines.find(row=>row.id===line.id)?.amount??null))}</td>`:''}<td>${e(recipeNoteText(line,doc.notes))}</td></tr>`).join('');
+  const rows=doc.lines.map(line=>`<tr><td>${e(exportCode(line,workspace))}</td><td>${e(exportName(line,workspace))}</td><td class="num">${e(line.quantity||'待填')} ${e(line.unit)}</td>${includeCost?`<td class="num">${e(numberText(exportLineUnitCost(card,line),4))}<br><small>元／${e(line.unit)}</small></td><td class="num">${e(numberText(cost.lines.find(row=>row.id===line.id)?.amount??null))}</td>`:''}<td>${e(recipeNoteText(line,doc.notes))}</td></tr>`).join('');
   const totals=includeCost?`${!summary.reference.locked&&summary.reference.amount!==null?`<p>${e(summary.reference.label)}：NT$ ${e(numberText(summary.reference.amount))}</p>`:''}<p>整份配方成本：NT$ ${e(numberText(summary.total))} · 每 ${e(doc.unit)}：NT$ ${e(numberText(summary.unit))}</p><p class="muted">${e(summary.status)}${summary.total===null?`；已計入成本 NT$ ${e(numberText(summary.subtotal))}（不是完整總成本）`:''}</p>`:'';
   return `<section><p class="muted">${e(storeName)} · ${doc.kind==='dish'?'主食譜':'附屬配方'} · ${e(card.recipe_code||'未編號')}${entry.parents.length?` · 用於 ${e(entry.parents.map((name,i)=>name+' '+entry.parentCodes[i]).join('、'))}`:''}</p><h1>${e(recipeDisplayName(doc))}</h1><p>製成量：${e(doc.yield||'待填')} ${e(doc.unit)}</p><table><thead><tr><th>編號</th><th>食材／配件</th><th class="num">實際用量</th>${includeCost?'<th class="num">單位成本</th><th class="num">使用成本</th>':''}<th>備註</th></tr></thead><tbody>${rows}</tbody></table>${totals}<h2>作法與備註</h2><pre>${e(doc.notes||'未填寫')}</pre></section>`;
  }).join('');
@@ -81,7 +84,7 @@ export function recipeWorkbookData(storeName:string,workspace:RecipeWorkspace,id
  entries.forEach((entry,index)=>{
   const {card}=entry,doc=card.document,cost=card.cost,s=exportSummary(entry);
   const rows:(string|number|null)[][]=[[storeName,recipeDisplayName(doc),'食譜編號',card.recipe_code||'未編號'],[doc.kind==='dish'?'主食譜':'附屬配方','製成量',doc.yield?Number(doc.yield):'待填',doc.unit],['歸屬主食譜',entry.parents.join('、'),...(entry.parents.length?['主食譜編號',entry.parentCodes.join('、')]:[])],[],['食材／配件編號','食材／配件','實際用量','單位',...(includeCost?['單位成本','使用成本','價格來源','價格日期','供應商','狀態']:[]),'備註']];
-  doc.lines.forEach(line=>{const result=cost.lines.find(row=>row.id===line.id);rows.push([exportCode(line,workspace),line.name,line.quantity?Number(line.quantity):'待填',line.unit,...(includeCost?[exportLineUnitCost(card,line)??'待補齊',result?.amount??'待補齊',result?.price?.source||(line.recipe_id?'附屬配方':''),result?.price?.effective_date||'未記載',result?.price?.supplier_name||result?.price?.source_ref?.supplier_name||'',result?.reason||'']:[]),recipeNoteText(line,doc.notes)]);});
+  doc.lines.forEach(line=>{const result=cost.lines.find(row=>row.id===line.id);rows.push([exportCode(line,workspace),exportName(line,workspace),line.quantity?Number(line.quantity):'待填',line.unit,...(includeCost?[exportLineUnitCost(card,line)??'待補齊',result?.amount??'待補齊',result?.price?.source||(line.recipe_id?'附屬配方':''),result?.price?.effective_date||'未記載',result?.price?.supplier_name||result?.price?.source_ref?.supplier_name||'',result?.reason||'']:[]),recipeNoteText(line,doc.notes)]);});
   if(includeCost){
    if(!s.reference.locked&&s.reference.amount!==null)rows.push([],[s.reference.label,s.reference.amount]);
    rows.push([],['整份配方成本',s.total??'待補齊'],['已知明細小計',cost.lines.some(line=>line.amount!==null)?s.subtotal:'待補齊'],['每單位成本',s.unit??'待補齊'],['狀態',s.status]);

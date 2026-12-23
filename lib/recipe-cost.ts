@@ -128,5 +128,5 @@ export function recipeLineCode(line:RecipeLine,workspace?:RecipeWorkspace):strin
  const localCode=member?.name?.match(/ · (CP-\d+)$/)?.[1];
  if(localCode)return localCode;
  if(workspace.purchaseCatalogCodes)return (code&&workspace.purchaseCatalogCodes[code]?.code)||'待對應';
- return code&&!/^F\d+$/.test(code)?code:'—';
+ return code&&!/^(BH-|F\d)/i.test(code)?code:'—';
 }
