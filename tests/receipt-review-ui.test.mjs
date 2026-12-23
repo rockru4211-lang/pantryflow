@@ -878,3 +878,37 @@ test('one cash deduction is shared by value and never deducted again on reload',
  assert.throws(()=>h.distributeReceiptDiscount(draft,'AMOUNT','601',true));
  assert.throws(()=>h.distributeReceiptDiscount(draft,'PERCENT','101',true));
 });
+
+test('receipt quick pick by former name uses original price without reapplying the prior discount',()=>{
+ const x=harness({manualEntry:true});
+ const item={source_row:7,supplier_name:'甲',item_name:'原始名稱',display_name:'新名稱',catalog_aliases:[{name:'舊名稱'}],item_code:'CP-0007',purchase_unit:'瓶',specification:'',listed_price:770,category:'酒水',purchase_history:[{price:770,base:1100,date:'2026-11-09',live:true}]};
+ x.states[16]=[item];x.states[1].lines=[];
+ x.button('＋ 輸入下一項').props.onClick();
+ const field=label=>x.find(n=>n.props?.['aria-label']==='第 1 筆 '+label);
+ field('品名').props.onChange({target:{value:'舊名稱'}});
+ const choice=x.find(n=>n.props?.className==='receipt-quick-option');
+ assert.match(text(choice),/新名稱.*1100／瓶/);
+ choice.props.onClick();
+ assert.equal(field('未稅單價').props.value,'1100');
+ assert.equal(x.states[1].lines[0].discountValue,undefined);
+ assert.doesNotMatch(text(x.render()),/上次原價/);
+ field('未稅單價').props.onChange({target:{value:'1200'}});
+ assert.match(text(x.render()),/上次原價 NT\$ 1,100/);
+ assert.equal(item.listed_price,770);
+});
+
+test('late quote respects manual changes and leaves price-only cost consumers intact',()=>{
+ const draft=h.reviewDraft(row);
+ const line={...draft.lines[0],pendingQuote:{row:1,supplier:draft.supplier},ingredient_code:'CP-0001',unit_price:'',subtotal:'',unit:'瓶'};
+ const choice={source_row:1,item_code:'CP-0001',purchase_unit:'瓶',specification:'',listed_price:770,purchase_history:[{base:1100,price:770,live:true,date:'2026-10-05'}]};
+ const resolve=patch=>history.resolvePendingQuotes({...draft,lines:[{...line,...patch}]},[choice]).lines[0];
+ assert.equal(resolve({}).unit_price,'1100');
+ assert.equal(resolve({}).subtotal,'2200');
+ assert.equal(resolve({unit_price:'975'}).unit_price,'975');
+ assert.equal(resolve({ingredient_code:'CP-0002'}).unit_price,'');
+ assert.equal(resolve({unit:'箱'}).unit_price,'');
+ assert.equal(history.catalogOriginalPrice({...choice,listed_purchase_date:'2026-12-01'}),770);
+ const saved={...row,lines:[{...row.lines[0],discount:{kind:'PERCENT',value:30,base_price:1100},unit_price:770,subtotal:1540}]};
+ assert.equal(history.supplierItems([saved],'','other',true)[0].price,1100);
+ assert.equal(history.supplierItems([saved],'','other')[0].price,770);
+});

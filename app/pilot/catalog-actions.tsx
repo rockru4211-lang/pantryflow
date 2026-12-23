@@ -1,4 +1,5 @@
 'use client';
+import {catalogOriginalPrice} from '@/lib/catalog-original-price';
 import {useState} from 'react';
 import RecipeRowMenu from './recipe-row-menu';
 import RecipeModal from './recipe-modal';
@@ -17,11 +18,12 @@ export function CatalogMenu({row,open}:{row:Row;open:(item:Selection)=>void}){
 }
 function Summary({row,heading}:{row:Row;heading:string}){
  return <div className="catalog-summary"><small>{heading}</small><strong>{titleOf(row)}</strong>
- <span>{row.item_code} · {row.supplier_name}</span><span>{row.listed_price==null?'待進價':'$'+row.listed_price}／{row.purchase_unit} {row.specification}</span><small>{row.listed_purchase_date}</small></div>;
+ <span>{row.item_code} · {row.supplier_name}</span><span>{catalogOriginalPrice(row)==null?'待補原價':'原價 $'+catalogOriginalPrice(row)}／{row.purchase_unit} {row.specification}</span><small>{row.listed_purchase_date}</small></div>;
 }
 export function CatalogDialog({selection,rows,storeId,close,updated}:{selection:Selection;rows:Row[];storeId:string;close:()=>void;updated:(rows:Row[],keeper?:Row)=>void}){
  const {row,action}=selection;
- const [name,setName]=useState(row.category==='酒水'?row.store_alias||'':titleOf(row));
+ const [name,setName]=useState(titleOf(row));
+ const [alias,setAlias]=useState(row.store_alias||'');
  const [term,setTerm]=useState(titleOf(row).split(/[（(]/)[0]);
  const [target,setTarget]=useState<Row>();
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -32,7 +34,7 @@ export function CatalogDialog({selection,rows,storeId,close,updated}:{selection:
   if(busy||action==='merge'&&!target)return;
   setBusy(true);setError('');
   try{
-   const values=action==='edit'?{display_name:row.category==='酒水'?row.item_name:name.trim(),store_alias:name.trim(),purchase_unit:row.purchase_unit,specification:row.specification,category:row.category}
+   const values=action==='edit'?{shared_title:1,display_name:name.trim(),store_alias:alias.trim(),purchase_unit:row.purchase_unit,specification:row.specification,category:row.category}
     :{target_row:target?.source_row,target_revision:target?.revision??0};
    const result=await supabase.rpc('manage_purchase_catalog_item' as never,{p_store_id:storeId,p_row:row.source_row,p_revision:row.revision??0,p_action:action,p_values:values} as never).abortSignal(AbortSignal.timeout(45000));
    if(result.error)throw result.error;
@@ -53,7 +55,11 @@ export function CatalogDialog({selection,rows,storeId,close,updated}:{selection:
  {!matches.length&&<p>查無相同分類、單位及規格的品項。</p>}</div></>:<>
  <button type="button" className="text-button" disabled={busy} onClick={()=>setTarget(undefined)}>重選主品項</button>
  <p>兩店共用「{titleOf(target)}」。保留原品名與品號供搜尋，依最近進貨日期帶入價格。原始貨單與歷史紀錄不變。</p></>)}
- {action==='edit'&&<label>{row.category==='酒水'?'門市別名':'兩店共用顯示品名'}<input data-initial-focus maxLength={120} disabled={busy} value={name} onChange={e=>setName(e.target.value)}/></label>}
+ {action==='edit'&&<>
+  <label>正式品名（兩店共用）<input data-initial-focus maxLength={300} disabled={busy} value={name} onChange={e=>setName(e.target.value)}/></label>
+  {row.category==='酒水'&&<label>本店別名<input maxLength={120} disabled={busy} value={alias} placeholder="選填" onChange={e=>setAlias(e.target.value)}/></label>}
+  <small>舊名仍可搜尋，歷史貨單保留原文。</small>
+ </>}
  {action==='archive'&&<p>兩店快選將隱藏這個品項，可從價格表歷史紀錄恢復。</p>}
  {action==='delete'&&<p>{used?'已有進價或合併紀錄，請改用移至歷史。':'確認從兩店價格表刪除此品項？原編號不再配發。'}</p>}
  {error&&<p role="alert">{error}</p>}

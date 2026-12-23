@@ -279,3 +279,8 @@
 .effective-price{font-weight:700;font-variant-numeric:tabular-nums}
 .discount-breakdown{justify-content:space-between;padding:12px 6px;border-top:1px solid var(--beape-border);font-size:14px}
 .discount-breakdown span:nth-child(2) b{color:#a04423}
+
+.receipt-unified-workbench .receipt-review-lines table.inline-discounts :is(th,td):nth-child(5){background:#fff6e5}
+.receipt-unified-workbench .receipt-review-lines table.inline-discounts th:nth-child(5){background:#f8e9cd}
+.receipt-unified-workbench .receipt-review-lines table.inline-discounts td:nth-child(5) input{color:#49301d;font-size:17px;font-weight:700;padding-inline:6px}
+.receipt-unified-workbench .receipt-review-lines .effective-price{font-weight:500}

@@ -1,3 +1,6 @@
+import {validSavedDiscount} from './receipt-discount.ts';
+import {catalogOriginalPrice} from './catalog-original-price.ts';
+export {catalogOriginalPrice};
 import {measureUnit} from './measure-unit.ts';
 import type {ReviewAccount,ReviewDraft} from './receipt-review.ts';
 import {bindingFor,chooseReceiptIngredient,clearReceiptIngredient,ingredientLabel,matchReceiptIngredient,receiptIngredientOptions,similarReceiptItemName,type IngredientMatching} from './receipt-ingredient-matching.ts';
@@ -9,7 +12,7 @@ import {supplierCategory} from './supplier-categories.ts';
 export {measureUnit};
 export type SupplierItem={name:string;unit:string;specification:string;price:number|null;date:string;supplier?:string;category?:string;confirmed?:true};
 /** Saved history only; never mix removed records or raw, unreviewed OCR. */
-export function supplierItems(rows:ReviewAccount[],supplier:string,currentBatch:string):SupplierItem[]{
+export function supplierItems(rows:ReviewAccount[],supplier:string,currentBatch:string,original=false):SupplierItem[]{
  const items=new Map<string,SupplierItem>();
  for(const row of [...rows].filter(r=>!r.receipt_entry_metadata?.skipPrice&&r.batch_id!==currentBatch&&r.record_state==='LIVE'&&(!supplier.trim()||r.supplier_name.trim()===supplier.trim())&&(r.edit_revision>0||r.status==='CHECKED')).sort((a,b)=>(b.receipt_date||'').localeCompare(a.receipt_date||''))){
   const confirmed=!row.pending&&!row.source_changed&&!row.amount_conflict&&row.status!=='RECHECK'&&(row.review_completed||row.reviewed||row.status==='CHECKED');
@@ -17,7 +20,7 @@ export function supplierItems(rows:ReviewAccount[],supplier:string,currentBatch:
    const key=JSON.stringify([row.supplier_name.trim(),line.product_name.trim(),measureUnit(line.unit),line.specification||'']);
    const previous=items.get(key);
    if(previous){if(confirmed)previous.confirmed=true;continue;}
-   items.set(key,{name:line.product_name.trim(),unit:measureUnit(line.unit),specification:line.specification||'',price:line.unit_price,date:row.receipt_date||'',supplier:row.supplier_name,category:line.category,...(confirmed?{confirmed:true as const}:{})});
+   items.set(key,{name:line.product_name.trim(),unit:measureUnit(line.unit),specification:line.specification||'',price:original&&validSavedDiscount(line)?line.discount!.base_price:line.unit_price,date:row.receipt_date||'',supplier:row.supplier_name,category:line.category,...(confirmed?{confirmed:true as const}:{})});
   }
  }
  return [...items.values()];
@@ -220,4 +223,23 @@ export function releaseDraftLine(line:ReviewDraft['lines'][number],option:Releas
  return {...clearReceiptIngredient(line),product_name:option.name,unit:option.unit,specification:option.specification,
   quantity:'',unit_price:'',subtotal:'',discount:null,discountValue:'',handling:'CUSTODY_RELEASE' as const,
   custody_reminder_id:option.id||'',custody_remaining:'',releaseStart:option.remaining,releaseDate:option.date,product_id:null,product_code:null};
+}
+
+// Resolve only blank lines selected from the early code-only result.
+type PricedChoice=Parameters<typeof catalogOriginalPrice>[0]&{source_row:number;item_code?:string|null;purchase_unit:string;specification:string;archived?:boolean};
+export function resolvePendingQuotes(draft:ReviewDraft,rows:PricedChoice[]){
+ if(!draft.lines.some(l=>l.pendingQuote))return draft;
+ const choices=new Map(rows.map(r=>[r.source_row,r]));
+ const lines=draft.lines.map(line=>{
+  const request=line.pendingQuote;
+  if(!request)return line;
+  const item=choices.get(request.row);
+  const updated={...line};delete updated.pendingQuote;
+  if(!item||item.archived||item.item_code!==line.ingredient_code||request.supplier!==draft.supplier||
+     item.purchase_unit!==line.unit||item.specification!==line.specification||line.unit_price.trim()||
+     line.subtotal.trim()||line.handling&&line.handling!=='NORMAL'||draft.entryMetadata?.nature==='贊助')return updated;
+  const price=catalogOriginalPrice(item);
+  return price==null?updated:changeReviewLine({...draft,lines:[updated]},0,'unit_price',String(price)).lines[0];
+ });
+ return {...draft,lines};
 }
