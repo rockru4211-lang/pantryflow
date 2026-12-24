@@ -37,7 +37,8 @@ import {uploadReceiptPhotoGroup} from '@/lib/receipt-photo-upload';
 import {receiptLedgerSummary,groupReceiptLedger,matchesReceiptLedgerStatus,selectedReceiptLedgerRows,receiptDetailPage,receiptBatchesWithoutLedger,type ReceiptLedgerFilter} from "@/lib/receipt-ledger";
 import {exportRows as exportRowsFile} from "./reports-workspace";
 /* eslint-disable react-hooks/refs -- JSX helpers only pass callbacks; refs are read inside events and effects, never while rendering. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import {ReceiptEntryCache} from "@/lib/receipt-entry-cache";
+import { useMemo, useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Truck, Check, Download, Search } from "lucide-react";
 import { supabase } from "@/lib/supabase-browser";
 import {
@@ -241,9 +242,11 @@ function ReceivingWorkspace({
     fieldRole = role === "STAFF" || role === "SUPERVISOR";
   const [refreshing,setRefreshing]=useState(false),[lastRead,setLastRead]=useState(''),[readError,setReadError]=useState('');
   const readSequence=useRef(0);
+  const entryCache=useMemo(()=>new ReceiptEntryCache(),[userId,storeId,role,organizationId]);
+  const [manualReviewId,setManualReviewId]=useState<string|null>(null);
   const readFlight=useRef<{sequence:number;controller:AbortController}|null>(null);
   const busyRead=useRef(false);
-  useEffect(()=>{busyRead.current=busy||!!card||deliveryOpen;},[busy,card,deliveryOpen]);
+  useEffect(()=>{busyRead.current=busy||!!card||deliveryOpen||!!manualReviewId;},[busy,card,deliveryOpen,manualReviewId]);
   const refresh = useCallback(async (background=false) => {
     // Polls never supersede a pending read. Explicit reloads after a save do.
     // Independent-store lists use the scoped accounting read; do not also rebuild the legacy full ledger.
@@ -277,8 +280,8 @@ function ReceivingWorkspace({
       if(current()){setInbox(rows);setRecordFlags(Object.fromEntries(nextFlags.map(flag=>[flag.entity_id,flag])));setInboxError("");}
     }).catch(error=>{if(current()){if(!background)setInbox([]);setInboxError('貨單管理未能讀取。'+receiptReadError(error));}}):Promise.resolve();
     const progressTask=inboxPage?readScopedReceiptAccounts(storeId,controller.signal,'','','ALL').then(accounts=>{
-      if(current()){setEntryProgress(Object.fromEntries(accounts.map(a=>[a.batch_id,{categories:a.receipt_categories||[],documentType:a.receipt_entry_metadata?.equipment?.kind||(a.receipt_entry_metadata?.nature?"n:"+a.receipt_entry_metadata.nature:undefined),hasDetails:!!a.receipt_entry_metadata?.equipment?.name.trim()||a.lines.some(l=>!!l.product_name.trim()),saved:a.edit_revision>0,reviewCompleted:a.review_completed===true,financeSent:receiptFinanceSent(a),checked:a.status==='CHECKED',received:!!a.received_at||a.receipt_status==='COMPLETED',missingPrices:receiptMissingPrices(a.lines),missingDetails:!!receiptReceiveError(reviewDraft(a))}])));setEntryProgressError('');}
-    }).catch(()=>{if(current()){setEntryProgress({});setEntryProgressError('待補狀態暫時無法讀取，仍可開啟貨單查看。');}}):Promise.resolve();
+      if(current()){entryCache.put('history',accounts,45000);setEntryProgress(Object.fromEntries(accounts.map(a=>[a.batch_id,{categories:a.receipt_categories||[],documentType:a.receipt_entry_metadata?.equipment?.kind||(a.receipt_entry_metadata?.nature?"n:"+a.receipt_entry_metadata.nature:undefined),hasDetails:!!a.receipt_entry_metadata?.equipment?.name.trim()||a.lines.some(l=>!!l.product_name.trim()),saved:a.edit_revision>0,reviewCompleted:a.review_completed===true,financeSent:receiptFinanceSent(a),checked:a.status==='CHECKED',received:!!a.received_at||a.receipt_status==='COMPLETED',missingPrices:receiptMissingPrices(a.lines),missingDetails:!!receiptReceiveError(reviewDraft(a))}])));setEntryProgressError('');}
+    }).catch(()=>{if(current()){if(!background)setEntryProgress({});setEntryProgressError('待補狀態暫時無法讀取，仍可開啟貨單查看。');}}):Promise.resolve();
     const detailTask=batchId&&!inboxPage?receiptRead(signal=>supabase.rpc("get_pilot_receipt",{p_batch_id:batchId}).abortSignal(signal),controller.signal).then(response=>{
       if(response.error)throw response.error;
       const next=response.data as unknown as Detail;
@@ -296,7 +299,7 @@ function ReceivingWorkspace({
       if(current()){setLoading(false);setRefreshing(false);readFlight.current=null;}
       controller.abort();
     }
-  }, [storeId,batchId,fieldRole,page,chain]);
+  }, [storeId,batchId,fieldRole,page,chain,entryCache]);
   useEffect(() => {
     let active=true;const counter=readSequence,flight=readFlight;
     const run=(background=true)=>refresh(background).catch(e=>{if(active&&e?.message!=='RECEIPT_READ_CANCELLED')setReadError('貨單內容未能讀取。'+receiptReadError(e));});
@@ -360,7 +363,6 @@ function ReceivingWorkspace({
     catch{if(request===directHistoryRequest.current)setDirectHistoryError('歷史資料暫時無法讀取，仍可自行輸入。');}
   }
   const recordState=(id:string)=>recordFlags[id]?.state||'LIVE';
-  const [manualReviewId,setManualReviewId]=useState<string|null>(null);
   const [entryQueue,setEntryQueue]=useState<string[]>([]);
   const openEntry=(id:string,queue?:ReceiptInboxRow[])=>{setManualReviewId(id);setEntryQueue((queue||inbox).filter(r=>recordState(r.batch_id)==='LIVE'&&r.state!=='FILE_MISSING').map(r=>r.batch_id));};
   const [entryRouteId,setEntryRouteId]=useState<string|null>(!chain&&!fieldRole&&initialBatchId&&!['issue','company-tasks','erp-complete'].includes(initialPage)?initialBatchId:null);
@@ -570,6 +572,7 @@ function ReceivingWorkspace({
     </button>
   );
   function removedDuplicate(id:string,number:string){
+    entryCache.invalidate('history');
     setRecordFlags(prev=>({...prev,[id]:{entity_id:id,state:'REMOVED',reason:'重複貨單 · '+number,updated_at:new Date().toISOString()}}));
     setEntryQueue(old=>old.filter(key=>key!==id));
     setMessage('已移除重複貨單 '+number);
@@ -808,14 +811,14 @@ function ReceivingWorkspace({
           </div>}
         </>
       )}
-      {manualReviewId&&!fieldRole&&<ReceiptReviewWorkbench onRemoved={removedDuplicate} key={`${storeId}:${manualReviewId}`} storeId={storeId} batchId={manualReviewId} nextId={entryNext} previousId={entryPrevious} positionLabel={entryIndex>=0?`${entryIndex+1} / ${entryIds.length}`:undefined} onNavigate={(id,created)=>{
+      {manualReviewId&&!fieldRole&&<ReceiptReviewWorkbench entryCache={entryCache} onRemoved={removedDuplicate} key={`${storeId}:${manualReviewId}`} storeId={storeId} batchId={manualReviewId} nextId={entryNext} previousId={entryPrevious} positionLabel={entryIndex>=0?`${entryIndex+1} / ${entryIds.length}`:undefined} onNavigate={(id,created)=>{
         if(created)setEntryQueue(old=>{
           const queue=old.length?old:entryIds;
           const index=queue.indexOf(manualReviewId);
           return queue.includes(id)?queue:[...queue.slice(0,index+1),id,...queue.slice(index+1)];
         });
         setManualReviewId(id);
-      }} manualEntry onClose={()=>{setManualReviewId(null);void refresh().catch(()=>{});}} onSaved={(saved)=>{setEntryProgress(old=>({...old,[saved.batch_id]:{categories:saved.receipt_categories||[],documentType:saved.receipt_entry_metadata?.equipment?.kind||(saved.receipt_entry_metadata?.nature?"n:"+saved.receipt_entry_metadata.nature:undefined),hasDetails:!!saved.receipt_entry_metadata?.equipment?.name.trim()||saved.lines.some(l=>!!l.product_name.trim()),saved:saved.edit_revision>0,reviewCompleted:saved.review_completed===true,financeSent:receiptFinanceSent(saved),checked:saved.status==='CHECKED',received:!!saved.received_at,missingPrices:receiptMissingPrices(saved.lines),missingDetails:!!receiptReceiveError(reviewDraft(saved))}}));void refresh().catch(()=>{});}}/>}
+      }} manualEntry onClose={()=>{setManualReviewId(null);void refresh().catch(()=>{});}} onSaved={(saved)=>{setEntryProgress(old=>({...old,[saved.batch_id]:{categories:saved.receipt_categories||[],documentType:saved.receipt_entry_metadata?.equipment?.kind||(saved.receipt_entry_metadata?.nature?"n:"+saved.receipt_entry_metadata.nature:undefined),hasDetails:!!saved.receipt_entry_metadata?.equipment?.name.trim()||saved.lines.some(l=>!!l.product_name.trim()),saved:saved.edit_revision>0,reviewCompleted:saved.review_completed===true,financeSent:receiptFinanceSent(saved),checked:saved.status==='CHECKED',received:!!saved.received_at,missingPrices:receiptMissingPrices(saved.lines),missingDetails:!!receiptReceiveError(reviewDraft(saved))}}));}}/>}
       {page==='inbox'&&!fieldRole&&deletedDuplicates.length>0&&!inboxError&&<details className="receipt-duplicates-removed">
         <summary>已刪除的重複貨單（{deletedDuplicates.length}）</summary>
         {deletedDuplicates.map(original=>{
@@ -1014,7 +1017,7 @@ function ReceivingWorkspace({
           {fieldRole?<>
             <button className="compact-card" disabled={!canReview||busy} onClick={()=>setCard('document')}><strong>{displayReceiptValue(value('supplier_name','document'))}</strong><small>{displayReceiptValue(value('receipt_date','document'))}・單號 {displayReceiptValue(value('document_number','document'))}</small></button>
             {rows.map((row,index)=><button className="compact-card" key={row} disabled={!canReview||busy} onClick={()=>setCard(row)}><strong>{index+1}. {displayReceiptValue(value('product',row))}</strong><span>{displayReceiptValue(value('quantity',row))} {displayReceiptValue(value('unit',row))}</span><small>{detail.mappings.find(m=>m.row_key===row)?.name||'商品尚未對應'}</small></button>)}
-          </>:!chain?<ReceiptReviewWorkbench onRemoved={removedDuplicate} key={`${storeId}:${batchId}`} storeId={storeId} batchId={batchId} nextId={null} onNavigate={setBatchId} manualEntry onClose={()=>setPage("list")} onSaved={()=>{void refresh().catch(()=>{});}}/>:detail.run&&<ReceiptDesktopReview
+          </>:!chain?<ReceiptReviewWorkbench entryCache={entryCache} onRemoved={removedDuplicate} key={`${storeId}:${batchId}`} storeId={storeId} batchId={batchId} nextId={null} onNavigate={setBatchId} manualEntry onClose={()=>setPage("list")} onSaved={()=>{void refresh().catch(()=>{});}}/>:detail.run&&<ReceiptDesktopReview
             key={`${userId}:${storeId}:${batchId}:${detail.run.id}`}
             storeId={storeId} userId={userId} batchId={batchId} runId={detail.run.id}
             fields={fields} mappings={detail.mappings} lineStates={detail.line_states||[]} manualLines={detail.manual_lines||[]} chain={chain} canReview={canReview} busy={busy}

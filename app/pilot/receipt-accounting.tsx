@@ -1,5 +1,6 @@
 'use client';
-import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
+import {ReceiptEntryCache} from '@/lib/receipt-entry-cache';
+import {useMemo,useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {readIngredientMatching,readScopedReceiptAccounts} from '@/lib/receipt-accounting-api';
 import {accountMoney,accountSummary,filterReceiptAccounts,type AccountFilters,type AccountLine,type ReceiptAccount} from '@/lib/receipt-accounting';
@@ -23,6 +24,7 @@ function ReceiptAccountingBody(props:Props){
  const {storeId,userId,onEditing}=props,{from,to,supplier}=props.filters;
  const editId=props.editBatchId||edit?.batchId;
  const initialRowKey=props.editBatchId?props.editRowKey:edit?.rowKey;
+ const entryCache=useMemo(()=>new ReceiptEntryCache(),[storeId,userId]);
  const readScope=JSON.stringify([storeId,userId,from,to,supplier]);
  useEffect(()=>{paused.current=props.editing||props.disabled||!!editId;},[props.editing,props.disabled,editId]);
  useEffect(()=>{onEditing('receipt-account',!!editId);return()=>onEditing('receipt-account',false);},[editId,onEditing]);
@@ -58,7 +60,7 @@ function ReceiptAccountingBody(props:Props){
   <div hidden={props.externalTabs} className="receipt-account-tabs" role="tablist" aria-label="進貨檢視"><button type="button" role="tab" aria-selected="true" disabled={props.editing}>進貨明細</button>{props.onInbox&&<button type="button" role="tab" aria-selected="false" disabled={props.editing} onClick={props.onInbox}>貨單管理</button>}</div>
   {saveError&&<p role="alert" className="sheet-error">{saveError}</p>}
   {totals}{unavailable&&<p className="shell-note" role="status">{error?'資料尚未載入，請按重新讀取。':'正在讀取進貨明細…'}</p>}{props.toolsTarget&&createPortal(<button data-receipt-action="export" type="button" className="shell-secondary" disabled={unavailable||!!error||props.editing||!filtered.length} onClick={()=>void download()}>匯出</button>,props.toolsTarget)}<ReceiptBulkReview onEditReceipt={(id,rowKey)=>{const row=accounts.find(r=>r.batch_id===id);if(row)begin(row,rowKey);}} desktopMode={props.desktopMode} toolsTarget={props.toolsTarget} registerLeave={props.registerLeave} onFlag={async(id,state)=>{const ok=await props.onFlag?.(id,state);if(ok===true)setAccounts(old=>old.map(row=>row.batch_id===id?{...row,record_state:state}:row));return ok===true;}} onConfirm={props.onConfirm} storeId={storeId} userId={userId} rows={filtered} disabled={props.disabled||unavailable||!!error} onSource={openSource} onEditing={onEditing} onSaved={row=>{setAccounts(old=>old.map(a=>a.batch_id===row.batch_id?row:a));props.onCorrected?.(row);}}/>
-  {editId&&<ReceiptReviewWorkbench key={`${storeId}:${userId}:${editId}`} storeId={storeId} batchId={editId} initialRowKey={initialRowKey} nextId={nextId} previousId={previousId} positionLabel={queueIndex>=0?`${queueIndex+1} / ${activeQueue.length}`:undefined} onNavigate={(id,created,removedId)=>{
+  {editId&&<ReceiptReviewWorkbench entryCache={entryCache} key={`${storeId}:${userId}:${editId}`} storeId={storeId} batchId={editId} initialRowKey={initialRowKey} nextId={nextId} previousId={previousId} positionLabel={queueIndex>=0?`${queueIndex+1} / ${activeQueue.length}`:undefined} onNavigate={(id,created,removedId)=>{
    setQueue(created&&!activeQueue.some(item=>item.batch_id===id)?[...activeQueue.slice(0,queueIndex+1),created,...activeQueue.slice(queueIndex+1)]:activeQueue.filter(a=>a.batch_id!==removedId));
    props.onEditClosed?.();setEdit({batchId:id});
   }} onRemoved={(id,number)=>{
