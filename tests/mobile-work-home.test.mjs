@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
 import React from 'react';
-import {canData,viewAccess} from '../lib/data-access.ts';
+import {officeAccess,canData,viewAccess} from '../lib/data-access.ts';
 import {visibleWork} from '../lib/workflow-rules.ts';
 const src=readFileSync(new URL('../app/pilot/mobile-work-home.tsx',import.meta.url),'utf8');
 const code=ts.transpileModule(src.slice(src.indexOf('export default function')).replace('export default ',''),{compilerOptions:{jsx:ts.JsxEmit.React,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -14,7 +14,7 @@ const text=n=>typeof n==='string'?n:typeof n==='number'?String(n):Array.isArray(
 function harness(overrides={}){
  const state=[];let cursor=0;const actions=[],searches=[],opened=[];
  const props={store:{id:'s',role:'SUPERVISOR',business_type:'SINGLE_RESTAURANT',cross:true,data_access:{RECIPE:{view:true,edit:false},SUPPLIERS:{view:true,edit:false}}},rows:[],error:'',refresh(){},onNavigate:v=>actions.push(v),onRecipeSearch:q=>searches.push(q),onOpenWork:r=>opened.push(r),...overrides};
- const scope={React,visibleWork,canData,viewAccess,hasCrossStore:s=>s.cross,FieldProductForm:()=>null,useState:(initial)=>{const i=cursor++;if(!(i in state))state[i]=initial;return[state[i],v=>{state[i]=v;}];},...Object.fromEntries(['Truck','ArrowLeftRight','Trash2','ClipboardList','Search','ChevronRight','Clock3','Wrench','ClipboardCheck','PackagePlus'].map(k=>[k,()=>null]))};
+ const scope={React,MobilePairing:()=>null,visibleWork,officeAccess,canData,viewAccess,hasCrossStore:s=>s.cross,FieldProductForm:()=>null,useState:(initial)=>{const i=cursor++;if(!(i in state))state[i]=initial;return[state[i],v=>{state[i]=v;}];},...Object.fromEntries(['Truck','ArrowLeftRight','Trash2','ClipboardList','Search','ChevronRight','Clock3','Wrench','ClipboardCheck','PackagePlus'].map(k=>[k,()=>null]))};
  runInNewContext(code,scope);const render=()=>{cursor=0;return scope.MobileWorkHome(props);};render();
  return {props,actions,searches,opened,render,text:()=>text(render()),button:label=>nodes(render()).find(n=>n.type==='button'&&text(n)===label),nodes:()=>nodes(render())};
 }
@@ -62,4 +62,14 @@ test('mobile receipt entry uses photo upload for every ordinary role without alt
   assert.equal(entry.type,ReceiptPhotoWorkspace);assert.equal(entry.props.storeId,'a');
  }
  assert.equal(scope.ReceivingEntry({role:'LOGISTICS',fieldMode:false,businessType:'SINGLE_RESTAURANT'}).type,ReceivingWorkspace);
+});
+test('mobile inventory pairing requires office and catalog edit access for this store',()=>{
+ const store={id:'a',role:'LOGISTICS',business_type:'SINGLE_RESTAURANT',work_functions:['OFFICE'],data_access:{RECIPE:{view:true,edit:true}}};
+ for(const diff of [{role:'STAFF'},{role:'SUPERVISOR'},{work_functions:['FIELD']},{access_mode:'VIEW'},{data_access:{}}]){
+  assert.doesNotMatch(harness({store:{...store,...diff}}).text(),/品項配對/);
+ }
+ const h=harness({store});
+ h.nodes().find(n=>n.type==='button'&&text(n).includes('品項配對')).props.onClick();
+ assert.equal(h.render().props.store,'a');
+ assert.doesNotMatch(readFileSync(new URL('../app/pilot/unified-operations-workspace.tsx',import.meta.url),'utf8'),/QuickReview|快速核對/);
 });

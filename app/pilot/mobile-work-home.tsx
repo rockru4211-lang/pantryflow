@@ -1,5 +1,6 @@
 'use client';
-import {canData,viewAccess} from '@/lib/data-access';
+import {officeAccess,canData,viewAccess} from '@/lib/data-access';
+import MobilePairing from './inventory-quick-review';
 import {useState,type ReactNode} from 'react';
 import {Truck,ArrowLeftRight,Trash2,ClipboardList,Search,ChevronRight,Clock3,ClipboardCheck,Wrench,PackagePlus} from 'lucide-react';
 import {hasCrossStore,type AppStore} from '@/lib/app-workspace';
@@ -11,6 +12,10 @@ import FieldProductForm from './field-product-form';
 type Props={retakeNotice?:ReactNode;reminders?:ReactNode;store:AppStore;rows?:WorkEntry[];error:string;refresh:()=>void;onNavigate:(view:ShellView)=>void;onOpenWork?:(row:WorkEntry)=>void;onRecipeSearch?:(query:string)=>void};
 export default function MobileWorkHome({retakeNotice,reminders,store,rows,error,refresh,onNavigate,onOpenWork,onRecipeSearch}:Props){
  const [query,setQuery]=useState('');const[addingProduct,setAddingProduct]=useState(false);const[productNotice,setProductNotice]=useState('');
+
+ const [pairing,setPairing]=useState(false);
+ const canPair=officeAccess(store)&&canData(store,'RECIPE',true);
+ if(pairing&&canPair)return <MobilePairing key={store.id} store={store.id} name={store.name} close={()=>setPairing(false)} />;
  const pending=visibleWork((rows||[]).filter(row=>row.category!=='receipt'&&row.category!=='loan'&&viewAccess(store,row.target)),'tasks','','all','');
  return <div className="beape-mobile-home">
   <header className="bm-heading"><h1>今日工作</h1><p>選擇作業，直接開始</p></header>
@@ -23,6 +28,7 @@ export default function MobileWorkHome({retakeNotice,reminders,store,rows,error,
   <section className="bm-group"><h2>其他作業</h2><div className="bm-rows">
    {store.business_type!=='CHAIN_RESTAURANT'&&canData(store,'SUPPLIERS')&&<button type="button" className="bm-row" onClick={()=>onNavigate('suppliers')}><span className="bm-icon"><Truck/></span><span className="bm-copy"><strong>供應商訂貨</strong><small>查看廠商與訂貨方式</small></span><ChevronRight/></button>}
    <button type="button" className="bm-row" onClick={()=>onNavigate('count')}><span className="bm-icon"><ClipboardList/></span><span className="bm-copy"><strong>盤點</strong><small>選擇儲物區，開始盤點</small></span><ChevronRight/></button>
+   {canPair&&<button type="button" className="bm-row" onClick={()=>setPairing(true)}><span className="bm-icon"><ClipboardCheck/></span><span className="bm-copy"><strong>品項配對</strong><small>行政專用 · 依廠商核對盤點品項</small></span><ChevronRight/></button>}
    {store.access_mode!=='VIEW'&&<button type="button" className="bm-row" onClick={()=>setAddingProduct(true)}><span className="bm-icon"><PackagePlus/></span><span className="bm-copy"><strong>新增品項</strong><small>建立食材、酒水或耗材</small></span><ChevronRight/></button>}
    {canData(store,'SPOT')&&<button type="button" className="bm-row" onClick={()=>onNavigate('spot-check')}><span className="bm-icon"><ClipboardCheck/></span><span className="bm-copy"><strong>抽盤</strong><small>查看與執行抽盤</small></span><ChevronRight/></button>}
    {canData(store,'EQUIPMENT')&&<button type="button" className="bm-row" onClick={()=>onNavigate('equipment')}><span className="bm-icon"><Wrench/></span><span className="bm-copy"><strong>設備維修</strong><small>新增報修、查廠商與處理進度</small></span><ChevronRight/></button>}
