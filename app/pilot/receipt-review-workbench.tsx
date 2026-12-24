@@ -90,13 +90,14 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
   })();
  },[storeId,cache]);
  useEffect(()=>{
-  loadCatalog(true);
+  let mounted=true;
+  void Promise.resolve().then(()=>{if(mounted)loadCatalog(true);});
   const refreshPrices=()=>{
    if(document.visibilityState==='visible'&&!lock.current&&!cache.peek('prices')?.fresh)loadCatalog();
   };
   const timer=setInterval(refreshPrices,120000);
   window.addEventListener('online',refreshPrices);
-  return()=>{clearInterval(timer);window.removeEventListener('online',refreshPrices);catalogRequest.current?.abort();};
+  return()=>{mounted=false;clearInterval(timer);window.removeEventListener('online',refreshPrices);catalogRequest.current?.abort();};
  },[loadCatalog,cache]);
  type Choice={kind:'nature'|'category';label:string};
  const [suppliers,setSuppliers]=useState<{store:string;rows:ReceiptSupplierChoice[];options?:Choice[]}>({store:storeId,rows:[]});
@@ -157,8 +158,11 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
    setSuppliers(suppliersRef.current);setSupplierEditable(data.editable===true);
   };
   const previous=cache.peek<Directory>('suppliers');
+  void Promise.resolve().then(()=>{
+  if(controller.signal.aborted)return;
   if(previous){apply(previous.value);setSupplierTime(previous.time);if(!previous.fresh||supplierRetryCount)setSupplierEditable(false);}
   setDirectoryLoading(!previous?.fresh||supplierRetryCount>0);
+  });
   void cache.read('suppliers',async shared=>{
    const result=await receiptRead(signal=>supabase.rpc('app_workspace',{p_store_id:storeId,p_section:'suppliers',p_filter:{}}).abortSignal(signal),shared);
    if(result.error)throw result.error;
@@ -369,7 +373,7 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
    const priorHistory=cache.peek<ReviewAccount[]>('history');
    if(priorHistory?.fresh&&targetStore===storeId){
     const others=priorHistory.value.filter(a=>a.batch_id!==saved.batch_id);
-    cache.put('history',[saved,...others],Math.max(0,45000-(Date.now()-priorHistory.time)));
+    cache.replace('history',[saved,...others]);
    }else cache.invalidate('history');
    draftRef.current={dirty:false,row:saved};setRow(saved);if(manualEntry&&(confirming||saved.review_completed||saved.entry_completed||saved.received_at)){
     historyCache.current=null;historyRequest.current++;setHistoryLoading(false);setSuggestions({supplier:'',items:[]});cache.stale('prices');cache.invalidate('codes','matching','products');loadCatalog(true);
@@ -718,7 +722,7 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
    if(!alive.current||draftRef.current.row?.batch_id!==batchId)return;
    if(confirmed.error||!Array.isArray(confirmed.data))throw Error('UNCONFIRMED');
    const rows=confirmed.data as PurchaseBaselineRow[];
-   catalogRequest.current?.abort();cache.put('prices',rows);cache.invalidate('codes','matching','products');setPriceTime(Date.now());setPriceLoading(false);setPurchaseCatalog(rows);setPurchaseCatalogError(false);
+   catalogRequest.current?.abort();setPriceTime(cache.put('prices',rows));cache.invalidate('codes','matching','products');setPriceLoading(false);setPurchaseCatalog(rows);setPurchaseCatalogError(false);
    const matches=rows.filter(r=>!r.archived&&/^CP-\d+$/.test(r.item_code||'')&&norm(r.item_name)===norm(item.item_name)
     &&norm(r.specification)===norm(item.specification)&&measureUnit(r.purchase_unit)===unit&&norm(r.supplier_name)===norm(canonicalSupplier));
    const entry=matches[0],code=entry?.item_code;
@@ -1120,7 +1124,7 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
 
  {manage&&<CatalogDialog selection={manage} rows={purchaseCatalog||[]} storeId={storeId} close={()=>setManage(undefined)}
    updated={(rows,keeper)=>{
-    catalogRequest.current?.abort();cache.put('prices',rows);cache.invalidate('codes','matching','products');setPriceTime(Date.now());setPriceLoading(false);setPurchaseCatalog(rows);setPurchaseCatalogError(false);
+    catalogRequest.current?.abort();setPriceTime(cache.put('prices',rows));cache.invalidate('codes','matching','products');setPriceLoading(false);setPurchaseCatalog(rows);setPurchaseCatalogError(false);
     setDraft(d=>d?resolvePendingQuotes(d,rows):d);
     if(!keeper)return;
     setDraft(d=>d?{...d,lines:d.lines.map(l=>{

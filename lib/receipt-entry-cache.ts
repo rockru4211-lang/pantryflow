@@ -2,6 +2,8 @@
 type Key='prices'|'codes'|'suppliers'|'matching'|'products'|'history';
 type Entry={value?:unknown;time:number;until:number;flight?:Promise<unknown>;retry?:number};
 export class ReceiptEntryCache {
+ readonly scope:string;
+ constructor(scope=''){this.scope=scope;}
  private entries=new Map<Key,Entry>();
  peek<T>(key:Key){
   const e=this.entries.get(key);
@@ -21,6 +23,11 @@ export class ReceiptEntryCache {
  put<T>(key:Key,value:T,ttl=60000){
   const time=Date.now();
   this.entries.set(key,{value,time,until:time+ttl});
+  return time;
+ }
+ replace<T>(key:Key,value:T){
+  const old=this.entries.get(key);
+  if(old)this.entries.set(key,{value,time:old.time,until:old.until});
  }
  async read<T>(key:Key,load:(signal:AbortSignal)=>Promise<T>,ttl=60000,force=false):Promise<T>{
   const old=this.entries.get(key);

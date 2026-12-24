@@ -968,3 +968,20 @@ for(const decision of ['keep','exclude','cancel']){
   if(removed.length)assert.equal(removed[0][1],'a');
  });
 }
+
+test('multiple mounted receipts reuse one directory and one price read',async()=>{
+ const entryCache=new ReceiptEntryCache();
+ let total=0;
+ const original=entryCache.read.bind(entryCache);
+ entryCache.read=(key,loader,...args)=>original(key,async signal=>{
+  if(key==='prices'){total++;return []}
+  if(key==='suppliers'){total++;return {suppliers:[{name:'甲',id:'a'}]}}
+  return loader(signal)
+ },...args);
+ for(let i=0;i<94;i++){
+  const x=harness({entryCache,manualEntry:true,batchId:'batch'+i});
+  const done=x.effects[0](),s=x.effects[1]();
+  x.effects[2]();await settle();x.render();done();s();
+ }
+ assert.equal(total,2);
+});

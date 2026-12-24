@@ -242,7 +242,7 @@ function ReceivingWorkspace({
     fieldRole = role === "STAFF" || role === "SUPERVISOR";
   const [refreshing,setRefreshing]=useState(false),[lastRead,setLastRead]=useState(''),[readError,setReadError]=useState('');
   const readSequence=useRef(0);
-  const entryCache=useMemo(()=>new ReceiptEntryCache(),[userId,storeId,role,organizationId]);
+  const entryCache=useMemo(()=>new ReceiptEntryCache(JSON.stringify([userId,storeId,role,organizationId])),[userId,storeId,role,organizationId]);
   const [manualReviewId,setManualReviewId]=useState<string|null>(null);
   const readFlight=useRef<{sequence:number;controller:AbortController}|null>(null);
   const busyRead=useRef(false);

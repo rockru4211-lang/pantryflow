@@ -24,7 +24,7 @@ function ReceiptAccountingBody(props:Props){
  const {storeId,userId,onEditing}=props,{from,to,supplier}=props.filters;
  const editId=props.editBatchId||edit?.batchId;
  const initialRowKey=props.editBatchId?props.editRowKey:edit?.rowKey;
- const entryCache=useMemo(()=>new ReceiptEntryCache(),[storeId,userId]);
+ const entryCache=useMemo(()=>new ReceiptEntryCache(JSON.stringify([storeId,userId])),[storeId,userId]);
  const readScope=JSON.stringify([storeId,userId,from,to,supplier]);
  useEffect(()=>{paused.current=props.editing||props.disabled||!!editId;},[props.editing,props.disabled,editId]);
  useEffect(()=>{onEditing('receipt-account',!!editId);return()=>onEditing('receipt-account',false);},[editId,onEditing]);
