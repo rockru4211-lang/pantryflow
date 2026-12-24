@@ -40,9 +40,9 @@ test('the onboarding editor stays accessible above protected account settings',(
  assert.match(html,/<input[^>]*disabled[^>]*value="BeApe"/);
 });
 
-test('new personnel uses one edit dialog with direct PIN and automatic default store',()=>{
+test('new personnel uses one edit dialog with staff self-activation and automatic default store',()=>{
  const html=renderToStaticMarkup(React.createElement(PersonSettings,{stores,storeId:'a',managementStoreIds:[],onClose(){},onSaved:async()=>{}}));
- assert.match(html,/people-inline-form/);assert.match(html,/PIN 碼/);assert.match(html,/type="password"/);assert.match(html,/套用後勤/);assert.match(html,/<dialog/);assert.doesNotMatch(html,/邀請連結|預設門市|更多權限/);
+ assert.match(html,/people-inline-form/);assert.match(html,/由本人設定 6 位數 PIN/);assert.match(html,/儲存並產生邀請/);assert.doesNotMatch(html,/type="password"/);assert.match(html,/套用後勤/);assert.match(html,/<dialog/);assert.doesNotMatch(html,/邀請連結|預設門市|更多權限/);
 });
 
 
