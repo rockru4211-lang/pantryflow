@@ -1,4 +1,5 @@
 'use client';
+import StaffInvitationCard from './staff-invitation-card';
 import {useRef,useState} from 'react';
 import {supabase} from '@/lib/supabase-browser';
 import {operationDeadline} from '@/lib/operation-deadline';
@@ -13,6 +14,24 @@ export default function PersonPinSettings({person,disabled,onBusyChange,onChange
  const lock=useRef(false),request=useRef('');
  const [editing,setEditing]=useState(initialOpen),[pin,setPin]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false);
  const canSet=!!person.pin_reset_store_id&&!person.is_removed&&!person.is_owner;
+ const [invite,setInvite]=useState<{activationCode:string;expiresInDays:number}>();
+ async function reissue(){
+  if(lock.current||disabled||!canSet||person.pin_status!=='UNSET')return;
+  if(!window.confirm('重新產生邀請會讓舊連結失效。若本人剛完成設定，PIN 也會重設。確定補發？'))return;
+  lock.current=true;setBusy(true);onBusyChange(true);setError('');
+  try{
+   const {data,error}=await supabase.functions.invoke('manage-staff',{body:{action:'reset_pin',staffId:person.user_id,storeId:person.pin_reset_store_id}});
+   if(error||data?.staffId!==person.user_id||!data?.activationCode)throw Error('INVITE_UNCONFIRMED');
+   setInvite(data);
+  }catch{setError('未取得邀請，請重新整理人員名單再試。');}
+  finally{lock.current=false;setBusy(false);onBusyChange(false);}
+ }
+ if(person.pin_status==='UNSET')return <section className="person-pin-card">
+  <strong>尚未設定 PIN</strong>
+  {canSet&&(invite?<StaffInvitationCard token={invite.activationCode} days={invite.expiresInDays}/>:
+    <button type="button" className="people-edit" disabled={disabled||busy} onClick={()=>void reissue()}>{busy?'處理中…':'重新產生設定連結'}</button>)}
+  {error&&<p role="alert">{error}</p>}
+ </section>;
  async function save(){
   if(lock.current||disabled||!canSet)return;
   if(!/^\d{6}$/.test(pin)){setError('請輸入 6 位數字 PIN。');return;}

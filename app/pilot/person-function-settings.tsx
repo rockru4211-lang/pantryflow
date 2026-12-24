@@ -11,7 +11,7 @@ import {functionLabels,workFunctions,type Person,type PeopleStore,type WorkFunct
 import PersonRemoval from './person-removal';
 import PersonOnboardingPermissions, {type OnboardingGrant} from './person-onboarding-permissions';
 import PersonPinSettings from './person-pin-settings';
-import {savePersonPin} from './person-pin-settings';
+import StaffInvitationCard from './staff-invitation-card';
 
 type Draft={name:string;identifier:string;stores:Record<string,'EDIT'|'VIEW'>;functions:WorkFunction[];defaultStore:string;features:DataAccess};
 function initial(person:Person|undefined,stores:PeopleStore[]):Draft{return {features:person?.data_access||{},name:person?.display_name||'',identifier:'',stores:person?Object.fromEntries(person.stores.map(s=>[s.id,s.access_mode||'EDIT'])):{},functions:person?workFunctions(person):['FIELD'],defaultStore:person?.default_store_id||person?.stores[0]?.id||stores[0]?.id||''};}
@@ -19,8 +19,8 @@ export default function PersonFunctionSettings({person,stores,storeId,management
  const lock=useRef(false),attempt=useRef<{signature:string;id:string}|undefined>(undefined);
  const [draft,setDraft]=useState(()=>initial(person,stores)),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [removing,setRemoving]=useState(initialMode==='remove');
- const [pin,setPin]=useState('');
- const createdId=useRef(''),pinRequest=useRef('');
+ const createdId=useRef('');
+ const [ready,setReady]=useState(false);
  const [receipt,setReceipt]=useState<{activationCode:string;expiresInDays:number;loginIdentifier:string}>();
  const editable=!person||(!person.is_removed&&person.can_edit_functions===true);
  const [onboarding,setOnboarding]=useState<OnboardingGrant>();
@@ -43,13 +43,13 @@ export default function PersonFunctionSettings({person,stores,storeId,management
  const changed=settingsChanged||onboardingChanged||signChanged;
  const listed=[...new Map([...stores,...(person?.stores||[])].map(s=>[s.id,s])).values()];
  useEffect(()=>{if(!changed||receipt)return;const warn=(e:BeforeUnloadEvent)=>e.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[changed,receipt]);
- const close=()=>{if(lock.current||busy)return;if(changed&&!receipt&&!window.confirm('尚未儲存，確定捨棄修改？'))return;onClose();};
+ const close=()=>{if(lock.current||busy)return;if(receipt&&!ready){if(!window.confirm('權限尚未確認，關閉後請至人員管理核對並重新產生邀請。'))return;void onSaved();}if(changed&&!receipt&&!window.confirm('尚未儲存，確定捨棄修改？'))return;onClose();};
  const update=<K extends keyof Draft>(key:K,value:Draft[K])=>setDraft(d=>({...d,[key]:value}));
  const toggleFunction=(fn:WorkFunction)=>update('functions',draft.functions.includes(fn)?draft.functions.filter(f=>f!==fn):[...draft.functions,fn]);
  async function save(){
   if(changes.some(row=>row.enabled&&(onboarding?.enabled===false||draft.stores[row.id]!=='EDIT'))){setError('請確認新人報到權限已開啟，且簽署門市設為可操作。');return;}
   if(lock.current||(!editable&&!onboardingChanged&&!signChanged))return;
-  if(!person&&!/^\d{6}$/.test(pin)){setError('請輸入 6 位數字 PIN。');return;}
+  if(ready)return;
   const selected=Object.entries(draft.stores).map(([store_id,access_mode])=>({store_id,access_mode}));
   if((!person||settingsChanged)&&(!draft.name.trim()||!selected.length||!draft.functions.some(f=>f==='FIELD'||f==='OFFICE')||!draft.stores[draft.defaultStore])){setError('請填寫姓名、至少一家門市與一項作業功能。');return;}
   const payload={p_store_id:storeId,p_user_id:person?.user_id||'',p_revision:person?.revision||'',p_name:draft.name.trim(),p_stores:selected,p_functions:draft.functions,p_default_store_id:draft.defaultStore};
@@ -73,15 +73,27 @@ export default function PersonFunctionSettings({person,stores,storeId,management
     if(!r.data?.staffId||!r.data?.login?.activationCode)throw Error('CREATE_UNCONFIRMED');
     createdId.current=r.data.staffId;setReceipt(r.data.login);
     }
-    pinRequest.current||=crypto.randomUUID();
-    await savePersonPin(first,createdId.current,pin,pinRequest.current);
     const access=await supabase.rpc('save_person_data_access',{p_store_id:first,p_user_id:createdId.current,p_permissions:draft.features as Json,p_revision:0,p_request_id:attempt.current!.id});if(access.error)throw access.error;
-    setPin('');await onSaved();onClose();
+    setReady(true);await onSaved();
    }
-  }catch(e){if((e as {message?:string})?.message?.includes('ONBOARDING_EDIT_REQUIRED')){setError('請先開啟新人報到權限，並確認該店可操作。');return;}setError(/STAFF_ALREADY_EXISTS/.test(String(e))?'此登入識別已存在，請先確認人員名單；同名人員請使用不同的登入識別。':appError(e)+(person?' 修改內容已保留；若資料已更新，請關閉後重新開啟核對。':' 若建立結果未確認，請先重新讀取人員名單，避免重複建立。'));}
+  }catch(e){if(createdId.current){setError("人員已建立，尚未確認加選權限是否儲存。請重試，無須重新建檔。");return;}if((e as {message?:string})?.message?.includes('ONBOARDING_EDIT_REQUIRED')){setError('請先開啟新人報到權限，並確認該店可操作。');return;}setError(/STAFF_ALREADY_EXISTS/.test(String(e))?'此登入識別已存在，請先確認人員名單；同名人員請使用不同的登入識別。':appError(e)+(person?' 修改內容已保留；若資料已更新，請關閉後重新開啟核對。':' 若建立結果未確認，請先重新讀取人員名單，避免重複建立。'));}
   finally{lock.current=false;setBusy(false);}
  }
- const disabled=busy||!editable||!!receipt;
+ if(receipt)return <WorkspaceEditDialog title={ready?'人員已建立':'確認人員權限'} busy={busy} onClose={close}>
+  <section className="people-inline-form">
+   <div className="people-drawer-body">
+    <strong>{draft.name.trim()}（登入識別：{receipt.loginIdentifier}）</strong>
+    {ready?<><p>請讓本人用自己的手機掃碼，或將連結私訊給本人。請勿轉傳到群組。</p>
+     <StaffInvitationCard token={receipt.activationCode} days={receipt.expiresInDays}/></>
+     :error?<p role="alert">{error}</p>:<p role="status">正在儲存權限…</p>}
+   </div>
+   <footer><div className="people-save-actions">
+    {ready?<button type="button" className="shell-primary" disabled={busy} onClick={close}>完成</button>
+     :<button type="button" className="shell-primary" disabled={busy} onClick={()=>void save()}>{busy?'儲存中…':'重試儲存權限'}</button>}
+   </div></footer>
+  </section>
+ </WorkspaceEditDialog>;
+ const disabled=busy||!editable;
  const canGrantManagement=managementStoreIds.includes(storeId)&&Object.keys(draft.stores).every(id=>managementStoreIds.includes(id));
  const functionOption=(fn:WorkFunction,description:string)=><label className="function-option" key={fn}><input type="checkbox" checked={draft.functions.includes(fn)} disabled={disabled||(fn==='MANAGE'&&!canGrantManagement)} onChange={()=>toggleFunction(fn)}/><span><strong>{functionLabels[fn]}</strong><small>{description}</small></span></label>;
  return <WorkspaceEditDialog title={person?'人員設定':'新增人員'} busy={busy} onClose={close}><section className="people-inline-form">
@@ -108,12 +120,12 @@ export default function PersonFunctionSettings({person,stores,storeId,management
 
     <fieldset className="people-access"><legend>加選功能權限</legend><p className="people-help">設備維修已包含在現場基本作業。以下功能需另外勾選；套用於此人可使用的門市。</p><div className="people-data-table"><div className="people-data-row"><strong>功能</strong><span>查看</span><span>編輯</span></div>{dataFeatures.map(key=><div className="people-data-row" key={key}><span>{dataFeatureLabels[key]}{key==='RECIPE'&&<small>手機僅顯示主食譜流程</small>}</span><input type="checkbox" aria-label={`${dataFeatureLabels[key]}查看`} checked={draft.features[key]?.view===true} disabled={disabled||person?.is_owner} onChange={e=>update('features',{...draft.features,[key]:{view:e.target.checked,edit:e.target.checked&&draft.features[key]?.edit===true}})}/><input type="checkbox" aria-label={`${dataFeatureLabels[key]}編輯`} checked={draft.features[key]?.edit===true} disabled={disabled||person?.is_owner||(key==='RECIPE'||key==='SUPPLIERS')&&!draft.functions.includes('OFFICE')} onChange={e=>update('features',{...draft.features,[key]:{view:e.target.checked||draft.features[key]?.view===true,edit:e.target.checked}})}/></div>)}</div><p className="people-help">食譜完整配方、成本及供應商付款資料，需同時具備行政作業權限。現場食譜不提供匯出。</p></fieldset>
     {(canGrantManagement||draft.functions.includes('MANAGE'))&&<fieldset className="people-access"><legend>系統權限</legend>{functionOption('MANAGE','門市與系統設定，由系統管理者授予')}</fieldset>}
-    {!person&&<label className="people-field">PIN 碼<input type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} placeholder="6 位數字" value={pin} disabled={busy} onChange={e=>{setPin(e.target.value.replace(/\D/g,''));pinRequest.current='';}}/>{receipt&&<small>人員已建立，請儲存 PIN 完成設定；重試不會重複建立。</small>}</label>}
+    {!person&&<p className="people-help">儲存後，請讓本人掃描 QR Code 或私訊設定連結，由本人設定 6 位數 PIN。</p>}
     {person&&<PersonPinSettings initialOpen={initialMode==='pin'} person={person} disabled={busy||changed} onBusyChange={setBusy} onChanged={()=>onSaved('pin')}/>}
     {person&&!editable&&<p className="people-help">{person.stores.some(s=>s.uses_pin)?'沿用原帳號與 PIN，儲存不會重設 PIN。':'沿用既有帳號登入方式。'}{!editable&&' 此帳號由具有完整管理權限的其他管理者維護。'}</p>}
 
    </>}
   </div>
-  <footer><div className="people-save-actions"><button type="button" className="shell-secondary" disabled={busy} onClick={close}>取消</button>{(editable||onboardingChanged||signChanged)&&!removing&&!person?.is_removed&&<button type="button" className="shell-primary" disabled={busy||(!!person&&!changed)} onClick={()=>void save()}>{busy?'儲存中…':receipt?'儲存 PIN':'儲存'}</button>}</div>{!receipt&&!removing&&(person?.can_remove&&!person.is_owner&&<div className="person-remove-entry"><button type="button" className="people-remove" disabled={busy||changed} onClick={()=>{setError('');setRemoving(true);}}><Trash2/>停用人員</button>{changed&&<small>請先儲存或捨棄目前修改，再停用人員。</small>}</div>)}</footer>
+  <footer><div className="people-save-actions"><button type="button" className="shell-secondary" disabled={busy} onClick={close}>取消</button>{(editable||onboardingChanged||signChanged)&&!removing&&!person?.is_removed&&<button type="button" className="shell-primary" disabled={busy||(!!person&&!changed)} onClick={()=>void save()}>{busy?'儲存中…':person?'儲存':'儲存並產生邀請'}</button>}</div>{!removing&&(person?.can_remove&&!person.is_owner&&<div className="person-remove-entry"><button type="button" className="people-remove" disabled={busy||changed} onClick={()=>{setError('');setRemoving(true);}}><Trash2/>停用人員</button>{changed&&<small>請先儲存或捨棄目前修改，再停用人員。</small>}</div>)}</footer>
  </section></WorkspaceEditDialog>;
 }
