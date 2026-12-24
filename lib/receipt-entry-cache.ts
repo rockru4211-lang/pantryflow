@@ -8,6 +8,11 @@ export class ReceiptEntryCache {
   if(!e||e.value===undefined||Date.now()-e.time>=600000)return;
   return {value:e.value as T,time:e.time,fresh:e.until>Date.now()};
  }
+ async existing<T>(key:Key):Promise<T|undefined>{
+  const flight=this.entries.get(key)?.flight;
+  if(flight)try{return await flight as T;}catch{/* fall back to the last successful read */}
+  return this.peek<T>(key)?.value;
+ }
  invalidate(...keys:Key[]){for(const k of keys)this.entries.delete(k);}
  stale(key:Key){
   const e=this.entries.get(key);

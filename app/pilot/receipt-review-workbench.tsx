@@ -44,13 +44,13 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
  const [sharedProducts,setSharedProducts]=useState<{store:string;rows:SharedReceiptProduct[];error?:true}>();
  const [extraColumns,setExtraColumns]=useState(false);
 
+ const [purchaseCatalog,setPurchaseCatalog]=useState<PurchaseBaselineRow[]>();
  const [localCache]=useState(()=>new ReceiptEntryCache());
  const cache=entryCache||localCache;
  const lastRead=(time:number)=>new Date(time).toLocaleTimeString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'});
  const [priceTime,setPriceTime]=useState(0),[supplierTime,setSupplierTime]=useState(0);
  const [supplierFailed,setSupplierFailed]=useState(false),[supplierRetryCount,retrySuppliers]=useState(0);
  const [priceLoading,setPriceLoading]=useState(false),[directoryLoading,setDirectoryLoading]=useState(false);
- const [purchaseCatalog,setPurchaseCatalog]=useState<PurchaseBaselineRow[]>();
  const [purchaseCatalogError,setPurchaseCatalogError]=useState(false);
  const catalogRequest=useRef<AbortController|null>(null);
  const draftRef=useRef({dirty:false,row:null as ReviewAccount|null});
@@ -186,7 +186,11 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
   return()=>controller.abort();
  },[storeId,withCategoryDefaults,setDraft,cache,supplierRetryCount]);
  useEffect(()=>{const controller=new AbortController();
-  void cache.read('matching',signal=>readIngredientMatching(storeId,signal)).then(catalog=>{if(controller.signal.aborted||!Array.isArray(catalog?.ingredients)||!Array.isArray(catalog?.bindings))return;matchingRef.current={store:storeId,catalog};setPickerCatalog({store:storeId,catalog});setDraft(d=>d&&draftRef.current.row?withCategoryDefaults(d,draftRef.current.row):d);}).catch(()=>{});
+  void cache.read('matching',async signal=>{
+   // The editor already started both lookups. Passing rows avoids a second full price query.
+   const rows=await cache.existing<PurchaseBaselineRow[]>('prices')??await cache.existing<PurchaseBaselineRow[]>('codes')??[];
+   return readIngredientMatching(storeId,signal,rows);
+  }).then(catalog=>{if(controller.signal.aborted||!Array.isArray(catalog?.ingredients)||!Array.isArray(catalog?.bindings))return;matchingRef.current={store:storeId,catalog};setPickerCatalog({store:storeId,catalog});setDraft(d=>d&&draftRef.current.row?withCategoryDefaults(d,draftRef.current.row):d);}).catch(()=>{});
   return()=>controller.abort();
  },[storeId,withCategoryDefaults,setDraft,cache]);
  async function createSupplier(){

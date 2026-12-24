@@ -37,3 +37,14 @@ test('denied reads discard cached values and a late response cannot replace a wr
  session.invalidate('prices');
  assert.equal(session.peek('prices'),undefined);
 });
+
+test('ingredient matching can join a price read and fall back to codes without another query',async()=>{
+ const session=new ReceiptEntryCache();
+ const price=session.read('prices',async()=>['CP-0001']);
+ assert.deepEqual(await session.existing('prices'),await price);
+ session.invalidate('prices');
+ session.put('codes',['CP-0002']);
+ const failed=session.read('prices',async()=>{throw Error('timeout')});
+ assert.deepEqual(await session.existing('prices')??await session.existing('codes'),['CP-0002']);
+ await assert.rejects(failed);
+});
