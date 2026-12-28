@@ -289,12 +289,36 @@ test('matching supplier alias offers the canonical choice without duplicate crea
  x.button('正式廠商').props.onClick();assert.equal(x.states[1].supplier,'正式廠商');assert.equal(x.created.length,0);
 });
 
+test('折讓按需展開，不影響下一張，重開有折讓的貨單可移除',()=>{
+ const props={batchId:'a'},x=harness(props);
+ const field=()=>x.find(n=>n.props?.['aria-label']==='整單折讓');
+ const before=JSON.stringify(x.states[1]);
+ assert.equal(field(),undefined);
+ x.button('＋ 折讓').props.onClick();
+ assert.equal(JSON.stringify(x.states[1]),before);
+ assert.equal(field().props.value,'');
+ assert.equal(x.button('＋ 折讓'),undefined);
+ props.batchId='b';
+ x.states[0]={...row,batch_id:'b'};
+ assert.equal(field(),undefined);
+ const saved=h.reviewPayload(row,h.setReceiptDocumentDiscount(h.reviewDraft(row),'AMOUNT','15'),false);
+ x.states[1]=h.reviewDraft({...row,...saved});
+ assert.equal(field().props.value,'15');
+ field().props.onChange({target:{value:''}});
+ assert.ok(field());
+ field().props.onChange({target:{value:'20'}});
+ x.button('⊖ 移除').props.onClick();
+ assert.equal(field(),undefined);
+ assert.ok(x.button('＋ 折讓'));
+ assert.equal(h.reviewPayload(row,x.states[1],false).total,105);
+});
 test('整單折讓只扣一次，保留進價、運費及重開後的應付金額',()=>{
  const x=harness();
  assert.doesNotMatch(text(x.render()),/折後單價|套用折扣|運費不打折/);
  const base={...row,total:6350,tax:0,lines:[['小軟法',175,28],['法棍',10,130],['運費',1,150]].map(([product_name,quantity,unit_price],i)=>({...row.lines[0],row_key:'r'+i,product_name,quantity,unit_price,subtotal:quantity*unit_price,handling:i===2?'FREIGHT':'NORMAL'}))};
  x.states[1]=h.reviewDraft(base);
  const change=value=>x.find(n=>n.props?.['aria-label']==='整單折讓').props.onChange({target:{value}});
+ x.button('＋ 折讓').props.onClick();
  change('390');
  const saved=h.reviewPayload(base,x.states[1],false);
  assert.deepEqual(saved.lines.map(l=>[l.unit_price,l.subtotal]),[[28,4900],[130,1300],[150,150]]);
@@ -437,6 +461,7 @@ test('confirmed supplier matches display specification ahead of code without rep
 
 test('cash discount leaves the purchase price intact',async()=>{
  const x=harness();
+ x.button('＋ 折讓').props.onClick();
  x.find(n=>n.props?.['aria-label']==='整單折讓').props.onChange({target:{value:'15'}});
  x.button('儲存').props.onClick();
  await settle();
@@ -745,6 +770,7 @@ test('tax-inclusive entry saves net prices and shows gross again, including frei
  x.button('＋ 運費').props.onClick();
  x.find(n=>n.props?.placeholder==='輸入金額').props.onChange({target:{value:'21'}});
  assert.equal(x.states[1].total,'126');assert.equal(x.states[1].tax,'6');
+ x.button('＋ 折讓').props.onClick();
  change('整單折讓','21');
  const saved=h.reviewPayload(base,x.states[1],true);
  assert.equal(saved.total,105);assert.equal(saved.tax,5);assert.equal(saved.adjustment,-20);

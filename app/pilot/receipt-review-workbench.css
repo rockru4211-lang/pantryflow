@@ -260,8 +260,16 @@
 .receipt-review-workbench .receipt-code-added{color:#506a40;margin-left:6px}
 
 .receipt-allowance{width:min(100%,370px);margin:12px 0 12px auto;color:#59483e;font-variant-numeric:tabular-nums}
-.receipt-allowance>div,.receipt-allowance>label{display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;font-size:16px}
-.receipt-allowance label span:last-child{display:flex;align-items:center;gap:8px}
-.receipt-allowance label input{width:8em;text-align:right;border:1px solid #bf8d53;border-radius:6px;padding:7px;background:white;font:inherit}
+.receipt-allowance>div{display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;font-size:16px}
+.receipt-allowance-row span:last-child{display:flex;align-items:center;gap:8px}
+.receipt-allowance-row input{width:6em;text-align:right;border:1px solid #bf8d53;border-radius:6px;padding:7px;background:white;font:inherit}
 .receipt-allowance>div:last-child{border-top:1px solid #d5cbc2;margin-top:5px;font-size:18px}
 .receipt-allowance>div:last-child strong:last-child{font-size:26px}
+
+.receipt-add-actions{flex-wrap:wrap;justify-content:flex-end}
+.receipt-add-actions .receipt-add-line{flex:1 1 140px;min-width:0}
+.receipt-settlement{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
+.receipt-review-workbench .receipt-settlement .receipt-review-head{flex:1 1 320px;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr))}
+.receipt-settlement .receipt-allowance{flex:0 1 370px;min-width:0}
+.receipt-allowance .receipt-allowance-row{background:#fff6df;border-radius:6px;padding:6px 8px}
+.receipt-allowance-row .text-button{color:#a33723;white-space:nowrap}
