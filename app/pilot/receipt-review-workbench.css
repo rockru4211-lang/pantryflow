@@ -259,28 +259,9 @@
 .receipt-review-workbench .receipt-item-picker button.receipt-create-option:not(:disabled){background:#f6ecdc}
 .receipt-review-workbench .receipt-code-added{color:#506a40;margin-left:6px}
 
-.receipt-review-workbench .bulk-discount,.discount-breakdown{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
-.receipt-review-workbench .bulk-discount>input{width:110px}
-.receipt-review-workbench .bulk-discount>select{width:68px}
-.receipt-review-workbench .bulk-discount label{display:flex;flex-direction:row;align-items:center;gap:6px}
-.receipt-review-workbench .bulk-discount input[type=checkbox]{width:16px;height:16px;accent-color:var(--beape-accent)}
-.bulk-discount strong:last-child{margin-left:auto;font-size:14px}
-.receipt-review-workbench .receipt-review-lines:has(.inline-discounts){overflow:auto}
-.receipt-review-workbench .receipt-review-lines .inline-discounts .receipt-item-picker{position:static;width:100%}
-.receipt-review-workbench.receipt-unified-workbench .receipt-review-lines table.inline-discounts{min-width:830px!important}
-.receipt-review-workbench.receipt-unified-workbench.extra-columns .receipt-review-lines table.inline-discounts{min-width:1250px!important}
-.receipt-review-workbench .receipt-review-lines table.inline-discounts th:nth-child(6){width:134px}
-.receipt-review-workbench .receipt-review-lines table.inline-discounts th:nth-child(7){width:88px}
-.receipt-review-workbench .receipt-review-lines table.inline-discounts th:nth-child(8){width:98px}
-.receipt-review-workbench .receipt-review-lines table.inline-discounts th:nth-child(9){width:92px}
-.receipt-review-workbench .receipt-review-lines table.inline-discounts th:nth-child(10){width:166px}
-.inline-rebate{display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:3px}
-.receipt-review-workbench .inline-rebate :is(select,input){width:100%;min-width:0;padding-inline:5px}
-.effective-price{font-weight:700;font-variant-numeric:tabular-nums}
-.discount-breakdown{justify-content:space-between;padding:12px 6px;border-top:1px solid var(--beape-border);font-size:14px}
-.discount-breakdown span:nth-child(2) b{color:#a04423}
-
-.receipt-unified-workbench .receipt-review-lines table.inline-discounts :is(th,td):nth-child(5){background:#fff6e5}
-.receipt-unified-workbench .receipt-review-lines table.inline-discounts th:nth-child(5){background:#f8e9cd}
-.receipt-unified-workbench .receipt-review-lines table.inline-discounts td:nth-child(5) input{color:#49301d;font-size:17px;font-weight:700;padding-inline:6px}
-.receipt-unified-workbench .receipt-review-lines .effective-price{font-weight:500}
+.receipt-allowance{width:min(100%,370px);margin:12px 0 12px auto;color:#59483e;font-variant-numeric:tabular-nums}
+.receipt-allowance>div,.receipt-allowance>label{display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;font-size:16px}
+.receipt-allowance label span:last-child{display:flex;align-items:center;gap:8px}
+.receipt-allowance label input{width:8em;text-align:right;border:1px solid #bf8d53;border-radius:6px;padding:7px;background:white;font:inherit}
+.receipt-allowance>div:last-child{border-top:1px solid #d5cbc2;margin-top:5px;font-size:18px}
+.receipt-allowance>div:last-child strong:last-child{font-size:26px}

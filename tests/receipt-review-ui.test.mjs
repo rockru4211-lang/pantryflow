@@ -129,7 +129,7 @@ test('tax input immediately fills the total and save carries it without an apply
 test('footer shows printed total and optional-tax rounding does not block save',async()=>{
  const x=harness({manualEntry:true});x.states[1].lines[0]={...x.states[1].lines[0],quantity:'3.51',unit_price:'880',subtotal:'3088.8'};x.states[1].total='';
  x.find(n=>n.props?.['aria-label']==='貨單稅額').props.onChange({target:{value:'154'}});
- assert.equal(x.states[1].total,'3243');assert.match(text(x.find(n=>n.type==='footer')),/合計 NT\$.*3,243/);
+ assert.equal(x.states[1].total,'3243');assert.match(text(x.render()),/應付金額NT\$.*3,243/);
  assert.doesNotMatch(text(x.render()),/四捨五入調整|未稅進位|原單差額/);assert.match(text(x.render()),/明細小計NT\$.*3,089/);
  assert.deepEqual(nodes(x.find(n=>n.type==='footer')).filter(n=>n.type==='button').map(text),['儲存','完成建檔']);
  x.button('儲存').props.onClick();await settle();assert.equal(x.calls[0].d.total,3243);assert.equal(x.calls[0].d.lines[0].subtotal,3088.8);
@@ -289,22 +289,20 @@ test('matching supplier alias offers the canonical choice without duplicate crea
  x.button('正式廠商').props.onClick();assert.equal(x.states[1].supplier,'正式廠商');assert.equal(x.created.length,0);
 });
 
-test('discount opens from the toolbar, expands inline, saves net prices and preserves original price',async()=>{
- const x=harness();assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 折讓'),undefined);
- const headings=()=>nodes(x.find(n=>n.type==='thead')).filter(n=>n.type==='th'&&!n.props.hidden).map(text);
- const originalHeadings=headings();
- x.button('折扣').props.onClick();
- assert.ok(headings().includes('折後單價'));assert.equal(headings().length,originalHeadings.length+2);
- assert.ok(x.find(n=>n.props?.['aria-label']==='第 1 筆 折讓'));
- x.button('包裝、分類、備註與寄庫').props.onClick();
- assert.ok(headings().includes('分類'));
- x.find(n=>n.props?.['aria-label']==='第 1 筆 折讓').props.onChange({target:{value:'30'}});
- assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 未稅單價').props.value,'50');
- assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 未稅金額').props.value,'70');
- assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 未稅金額').props.readOnly,true);
- x.button('收起折扣').props.onClick();assert.equal(x.find(n=>n.props?.['aria-label']==='第 1 筆 折讓'),undefined);
- assert.ok(x.find(n=>n.type==='small'&&text(n)==='折讓 30%'));
- x.button('儲存').props.onClick();await settle();assert.equal(x.calls[0].d.lines[0].unit_price,35);assert.equal(x.calls[0].d.lines[0].discount.base_price,50);
+test('整單折讓只扣一次，保留進價、運費及重開後的應付金額',()=>{
+ const x=harness();
+ assert.doesNotMatch(text(x.render()),/折後單價|套用折扣|運費不打折/);
+ const base={...row,total:6350,tax:0,lines:[['小軟法',175,28],['法棍',10,130],['運費',1,150]].map(([product_name,quantity,unit_price],i)=>({...row.lines[0],row_key:'r'+i,product_name,quantity,unit_price,subtotal:quantity*unit_price,handling:i===2?'FREIGHT':'NORMAL'}))};
+ x.states[1]=h.reviewDraft(base);
+ const change=value=>x.find(n=>n.props?.['aria-label']==='整單折讓').props.onChange({target:{value}});
+ change('390');
+ const saved=h.reviewPayload(base,x.states[1],false);
+ assert.deepEqual(saved.lines.map(l=>[l.unit_price,l.subtotal]),[[28,4900],[130,1300],[150,150]]);
+ assert.deepEqual([saved.adjustment,saved.total],[-390,5960]);
+ x.states[1]=h.reviewDraft({...base,...saved});
+ assert.equal(h.reviewPayload(base,x.states[1],false).total,5960);
+ change('');
+ assert.equal(h.reviewPayload(base,x.states[1],false).total,6350);
 });
 
 test('custody is set under More per line and can complete with or without the printed balance',async()=>{
@@ -437,19 +435,14 @@ test('confirmed supplier matches display specification ahead of code without rep
  assert.equal(choices.filter(choice=>text(choice).includes('氣泡水')).length,1);
 });
 
-test('cash discount is allocated once to the effective price',async()=>{
+test('cash discount leaves the purchase price intact',async()=>{
  const x=harness();
- x.button('折扣').props.onClick();
- const field=x.find(n=>n.props?.['aria-label']==='整張折扣方式');
- assert.equal(field.props.value,'AMOUNT');
- x.find(n=>n.props?.['aria-label']==='整張折扣').props.onChange({target:{value:'15'}});
- x.button('套用折扣').props.onClick();
+ x.find(n=>n.props?.['aria-label']==='整單折讓').props.onChange({target:{value:'15'}});
  x.button('儲存').props.onClick();
  await settle();
- assert.equal(x.calls[0].d.adjustment,0);
- assert.equal(x.calls[0].d.total,90);
- assert.equal(x.calls[0].d.lines[0].unit_price,42.5);
- assert.equal(x.calls[0].d.lines[0].discount.value,15);
+ const saved=x.calls[0].d;
+ assert.deepEqual([saved.adjustment,saved.total,saved.lines[0].unit_price,saved.lines[0].discount],[-15,90,50,null]);
+ assert.equal(saved.receipt_entry_metadata.discount.amount,15);
 });
 
 test('equipment classification replaces inventory fields and completes with the uploaded original intact',async()=>{
@@ -752,11 +745,11 @@ test('tax-inclusive entry saves net prices and shows gross again, including frei
  x.button('＋ 運費').props.onClick();
  x.find(n=>n.props?.placeholder==='輸入金額').props.onChange({target:{value:'21'}});
  assert.equal(x.states[1].total,'126');assert.equal(x.states[1].tax,'6');
- x.button('折扣').props.onClick();change('整張折扣','21');x.button('套用折扣').props.onClick();
+ change('整單折讓','21');
  const saved=h.reviewPayload(base,x.states[1],true);
- assert.equal(saved.total,105);assert.equal(saved.tax,5);assert.equal(saved.adjustment,0);
+ assert.equal(saved.total,105);assert.equal(saved.tax,5);assert.equal(saved.adjustment,-20);
  assert.equal(saved.receipt_entry_metadata.taxPolicy,'INCLUDED5');
- assert.equal(saved.lines[0].unit_price,80);assert.equal(saved.lines[1].subtotal,20);
+ assert.equal(saved.lines[0].unit_price,100);assert.equal(saved.lines[1].subtotal,20);
  const loaded=h.reviewDraft({...base,...saved});
  assert.equal(h.receiptPriceField(loaded.lines[0],'unit_price',true),'105');
  assert.equal(h.reviewPayload(base,loaded,true).total,105);

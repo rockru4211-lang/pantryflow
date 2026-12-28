@@ -24,9 +24,11 @@ function eligibleDiscountLines(draft:ReviewDraft){
 export function receiptDocumentDiscount(draft:ReviewDraft):DocumentDiscount|undefined{
  const discount=draft.entryMetadata?.discount;
  if(!discount)return;
- const values=eligibleDiscountLines(draft).map(line=>parseAccountInput(line.subtotal));
+ // Fixed allowances reduce the whole invoice, including freight. Preserve legacy percentage scope.
+ const eligible=discount.kind==='AMOUNT'?draft.lines.filter(line=>receiptHandling(line)!=='CUSTODY_RELEASE'&&(!line.row_key.startsWith('local-')||line.product_name.trim()||line.subtotal.trim())):eligibleDiscountLines(draft);
+ const values=eligible.map(line=>parseAccountInput(line.subtotal));
  const base=values.length&&values.every(value=>value!==null)?roundReceipt(values.reduce<number>((sum,value)=>sum+(value??0),0)):null;
- if(discount.kind==='AMOUNT'&&base!==null&&discount.value>base)throw Error('整張折抵金額不可超過適用的品項小計。');
+ if(discount.kind==='AMOUNT'&&base!==null&&discount.value>base)throw Error('整單折讓不可超過貨單小計。');
  return {...discount,amount:discount.kind==='AMOUNT'?discount.value:roundReceipt((base??0)*discount.value/100)};
 }
 export function setReceiptDocumentDiscount(draft:ReviewDraft,kind:DocumentDiscount['kind'],input:string,keepPrintedTotal=false){
