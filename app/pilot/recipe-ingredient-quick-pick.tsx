@@ -1,14 +1,16 @@
 'use client';
 
+import type {useRecipeCatalog} from './use-recipe-catalog';
 import {CatalogDialog,CatalogMenu,type Selection} from './catalog-actions';
 import {aliases,titleOf} from './catalog-actions';
 import type {PurchaseBaselineRow as Row} from './purchase-baseline-table';
 import {supabase} from '@/lib/supabase-browser';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {recipeIngredientNameKey,type RecipeIngredientOption} from '@/lib/recipe-cost';
 import './recipe-ingredient-quick-pick.css';
 
-export default function RecipeIngredientQuickPick({preparations=[],choosePrep,createPrep,searchTerm,storeId,label,name,code,options,disabled,choose,create}:{
+export default function RecipeIngredientQuickPick({catalog,preparations=[],choosePrep,createPrep,searchTerm,storeId,label,name,code,options,disabled,choose,create}:{
+ catalog:ReturnType<typeof useRecipeCatalog>;
  searchTerm?:string;storeId?:string;label:string;name:string;code?:string;options:RecipeIngredientOption[];disabled?:boolean;
  preparations?:{id:string;name:string;code:string;unit:string;rate:number|null}[];
  choosePrep?:(id:string)=>void;
@@ -22,47 +24,44 @@ export default function RecipeIngredientQuickPick({preparations=[],choosePrep,cr
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const request=useRef<{name:string;id:string}|null>(null);
  const term=recipeIngredientNameKey(query||'');
- const [catalog,setCatalog]=useState<{storeId:string;rows:Row[]}>();
- const [catalogError,setCatalogError]=useState(false);
- const [retry,setRetry]=useState(0);
  const [selection,setSelection]=useState<Selection>();
  const opened=query!==null;
- const activeCatalog=catalog?.storeId===storeId?catalog:undefined;
- const rows=activeCatalog?.rows??[];
+ const activeCatalog=catalog.rows;
+ const load=catalog.load;
  useEffect(()=>{
-  if(!storeId||!opened||activeCatalog)return;
-  const controller=new AbortController();
-  void supabase.rpc('get_purchase_catalog_baseline' as never,{p_store_id:storeId} as never)
-   .abortSignal(AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])).then(({data,error})=>{
-    if(controller.signal.aborted)return;
-    if(error||!Array.isArray(data)){setCatalogError(true);return;}
-    setCatalog({storeId,rows:data as Row[]});
-   },()=>{if(!controller.signal.aborted)setCatalogError(true);});
-  return ()=>controller.abort();
- },[storeId,opened,activeCatalog,retry]);
- const optionByCode=new Map(options.map(item=>[item.ingredient_code,item]));
- const rowByCode=new Map<string,Row>();
- const choices:RecipeIngredientOption[]=!storeId?options.filter(item=>/^CP-\d+$/.test(item.ingredient_code||'')):rows.flatMap(row=>{
-  const code=row.pack_code||row.item_code;
-  if(row.pack_parent&&row.pack_parent!==row.source_row)return [];
-  const packs=row.pack_code?rows.filter(x=>!x.archived&&x.pack_code===code):[];
-  const best=packs.filter(x=>x.listed_price!=null&&x.pack_count).sort((a,b)=>(b.listed_purchase_date||'').localeCompare(a.listed_purchase_date||''))[0];
-  if(best?.pack_count&&best.pack_unit&&best.listed_price!=null){
-   row={...row,purchase_unit:best.pack_unit,listed_price:best.listed_price/best.pack_count,
-    cost_amount:best.cost_amount?best.cost_amount/best.pack_count:null,cost_unit:best.cost_unit,unit_cost:best.unit_cost};
-  }
-  if(row.archived||!code||!/^CP-\d+$/.test(code)||rowByCode.has(code))return [];
-  rowByCode.set(code,row);
-  const linked=optionByCode.get(code);
-  return [{
-   ...linked,key:linked?.ingredient_id?linked.key:`catalog:${row.source_row}`,
-   name:row.pack_name||titleOf(row),ingredient_code:code,unit:row.purchase_unit||linked?.unit||'',
-   pending:row.listed_price==null,
-   aliases:[row.item_name,...packs.flatMap(p=>[p.item_code||"",p.item_name]),row.store_alias||'',row.specification,...aliases(row),...(linked?.aliases||[])],
-  }];
- });
+  if(!storeId||!opened||disabled)return;
+  void load();
+  const check=()=>{if(!document.hidden)void load();};
+  const timer=setInterval(check,60000);
+  return ()=>clearInterval(timer);
+ },[storeId,opened,disabled,load]);
+ const {rowByCode,choices}=useMemo(()=>{
+  const rows=opened&&activeCatalog?activeCatalog:[];
+  const optionByCode=new Map((opened?options:[]).map(item=>[item.ingredient_code,item]));
+  const rowByCode=new Map<string,Row>();
+  const choices:RecipeIngredientOption[]=!storeId?options.filter(item=>/^CP-\d+$/.test(item.ingredient_code||'')):rows.flatMap(row=>{
+   const code=row.pack_code||row.item_code;
+   if(row.pack_parent&&row.pack_parent!==row.source_row)return [];
+   const packs=row.pack_code?rows.filter(x=>!x.archived&&x.pack_code===code):[];
+   const best=packs.filter(x=>x.listed_price!=null&&x.pack_count).sort((a,b)=>(b.listed_purchase_date||'').localeCompare(a.listed_purchase_date||''))[0];
+   if(best?.pack_count&&best.pack_unit&&best.listed_price!=null){
+    row={...row,purchase_unit:best.pack_unit,listed_price:best.listed_price/best.pack_count,
+     cost_amount:best.cost_amount?best.cost_amount/best.pack_count:null,cost_unit:best.cost_unit,unit_cost:best.unit_cost};
+   }
+   if(row.archived||!code||!/^CP-\d+$/.test(code)||rowByCode.has(code))return [];
+   rowByCode.set(code,row);
+   const linked=optionByCode.get(code);
+   return [{
+    ...linked,key:linked?.ingredient_id?linked.key:`catalog:${row.source_row}`,
+    name:row.pack_name||titleOf(row),ingredient_code:code,unit:row.purchase_unit||linked?.unit||'',
+    pending:row.listed_price==null,
+    aliases:[row.item_name,...packs.flatMap(p=>[p.item_code||"",p.item_name]),row.store_alias||'',row.specification,...aliases(row),...(linked?.aliases||[])],
+   }];
+  });
+  return {rowByCode,choices};
+ },[opened,activeCatalog,options,storeId]);
  const results=choices.filter(item=>[item.name,item.ingredient_code||'',...(item.aliases||[])].some(value=>recipeIngredientNameKey(value).includes(term))).slice(0,20);
- const matches=preparations.filter(prep=>recipeIngredientNameKey(prep.name+' '+prep.code).includes(term)).slice(0,15);
+ const matches=(opened?preparations:[]).filter(prep=>recipeIngredientNameKey(prep.name+' '+prep.code).includes(term)).slice(0,15);
  const canCreate=!!create&&(!storeId||!!activeCatalog)&&!!term&&results.length===0;
  const mapped=(item:RecipeIngredientOption)=>rowByCode.get(item.ingredient_code||'');
  function select(option:RecipeIngredientOption){choose(option,mapped(option));setQuery(null);setError('');}
@@ -89,13 +88,12 @@ export default function RecipeIngredientQuickPick({preparations=[],choosePrep,cr
   try{
    const item=await create(next,request.current.id);
    if(!/^CP-\d+$/.test(item.ingredient_code||''))throw Error('正在重新讀取 CP 品號，請從清單選取。');
+   void load(true);
    select(item);
   }
   catch(e){
    setError(e instanceof Error?e.message:'新增未確認，請重試。');
-   setCatalogError(false);
-   setCatalog(undefined);
-   setRetry(value=>value+1);
+   void load(true);
   }
   finally{setBusy(false);}
  }
@@ -124,12 +122,12 @@ export default function RecipeIngredientQuickPick({preparations=[],choosePrep,cr
    })}
    {canCreate&&<button type="button" disabled={busy} onClick={()=>void add()}>{busy?'建立中…':`＋ 新增「${query.trim()}」`}</button>}
    {createPrep&&term&&!matches.length&&<button type="button" disabled={busy||disabled} onClick={()=>{createPrep(query.trim());setQuery(null);}}>＋ 建立配件「{query.trim()}」</button>}
-   {storeId&&!activeCatalog&&(catalogError?
-    <button type="button" onClick={()=>{setCatalogError(false);setRetry(value=>value+1);}}>價格表讀取失敗，重新載入</button>:
+   {storeId&&!activeCatalog&&(catalog.error?
+    <button type="button" onMouseDown={e=>e.preventDefault()} onClick={()=>void load(true)}>價格表讀取失敗，重新載入</button>:
     <small role="status">正在讀取食材價格表…</small>)}
    {(!storeId||activeCatalog)&&!matches.length&&!results.length&&!canCreate&&<small>找不到有品號的品項</small>}
    {error&&<small role="alert">{error}</small>}
   </div>}
-  {selection&&storeId&&<CatalogDialog selection={selection} rows={rows} storeId={storeId} close={()=>setSelection(undefined)} updated={next=>setCatalog({storeId,rows:next})}/>}
+  {selection&&storeId&&<CatalogDialog selection={selection} rows={activeCatalog??[]} storeId={storeId} close={()=>setSelection(undefined)} updated={catalog.replace}/>}
  </div>;
 }

@@ -376,7 +376,16 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
    }else cache.invalidate('history');
    draftRef.current={dirty:false,row:saved};setRow(saved);if(manualEntry&&(confirming||saved.review_completed||saved.entry_completed||saved.received_at)){
     historyCache.current=null;historyRequest.current++;setHistoryLoading(false);setSuggestions({supplier:'',items:[]});cache.stale('prices');cache.invalidate('codes','matching','products');loadCatalog(true);
-   }const fresh=reviewDraft(saved);setAllowanceBatch(null);writeDraft(fresh);setOriginal(JSON.stringify(fresh));setRemoved([]);setRetakeNeedsSave(false);window.dispatchEvent(new Event('custody-reminder-change'));onSaved(saved,false);if(targetStore!==storeId){window.dispatchEvent(new Event('receipt-store-change'));const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);else onClose();return;}const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);}
+   }
+   // An open recipe in another tab may use prices from either store.
+   try{
+    if(typeof BroadcastChannel==='function'){
+     const prices=new BroadcastChannel('beape-prices');
+     prices.postMessage('refresh');
+     prices.close();
+    }
+   }catch{/* A blocked channel must not interrupt a successful save. */}
+   const fresh=reviewDraft(saved);setAllowanceBatch(null);writeDraft(fresh);setOriginal(JSON.stringify(fresh));setRemoved([]);setRetakeNeedsSave(false);window.dispatchEvent(new Event('custody-reminder-change'));onSaved(saved,false);if(targetStore!==storeId){window.dispatchEvent(new Event('receipt-store-change'));const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);else onClose();return;}const destination=targetId||(next?nextId:null);if(destination&&onNavigate)onNavigate(destination);}
   catch(e){
    if(alive.current){
     const message=e&&typeof e==='object'&&'message' in e?String(e.message):String(e);

@@ -6,6 +6,7 @@ import './recipe-sizes.css';
 import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
 import {ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, Copy, Plus, Search, X} from 'lucide-react';
 import RecipeModal from './recipe-modal';
+import {useRecipeCatalog} from './use-recipe-catalog';
 import RecipeIngredientQuickPick from './recipe-ingredient-quick-pick';
 import {isHistoricalUsageLabel,uniqueCatalogCodes} from '@/lib/catalog-quick-pick';
 import {downloadDraftRecovery} from '@/lib/draft-download';
@@ -36,6 +37,7 @@ type Props = {
 };
 
 export default function RecipeEditor({onEditParent,storeName,storeId,parentRecipeId,document:doc,recipeId,workspace,status,onChange,onBack,backLabel='食譜清單',onCopy,onSave,draftKey,registerPriceSave,initialComponentId,inlineComponent=false,renderComponent,onPriceDraftChange,embedded=false,locked=false,readOnly=false,onOpenPrep,onCreatePrep,excludedRecipeIds=[],onFillPrices,fillingPrices=false,fillNotice='',onAttachComponents,tools,organizationFields,fieldFlow,onCreateIngredient}:Props){
+ const sharedCatalog=useRecipeCatalog(readOnly?undefined:storeId);
  const notesView=useMemo(()=>recipeNotesView(doc.notes),[doc.notes]);
  const [originalOpen,setOriginalOpen]=useState(false);
  const [methodEditing,setMethodEditing]=useState(false),[methodsOpen,setMethodsOpen]=useState(true);
@@ -267,7 +269,7 @@ export default function RecipeEditor({onEditParent,storeName,storeId,parentRecip
   return <article className={`recipe-row${result.reason?' recipe-row-pending':''}`} key={line.id} data-line-id={line.id}>
    <div className="recipe-row-main recipe-row-with-code">
     <span className="recipe-material-code" aria-label={`${line.name}品號`}>{code==='待對應'?'—':code}</span>
-    <div className="recipe-row-name">{line.recipe_id?<button type="button" className="recipe-name-button" aria-label={`查看${line.name}組成`} onClick={()=>{setExpandedPrep(line.recipe_id!);root.current?.querySelector('.recipe-component-tabs')?.scrollIntoView({block:'nearest',behavior:'smooth'});}}>{line.name}<span className="recipe-tag">配件</span><ChevronDown size={16}/></button>:<RecipeIngredientQuickPick storeId={storeId} label={`第${index+1}項食材名稱`} name={workspace.purchaseCatalogCodes?.[code]?.name||ingredients.find(item=>item.ingredient_id&&item.ingredient_id===line.ingredient_id)?.name||line.name} options={ingredients} disabled={locked||readOnly} preparations={storeId?prepChoices.filter(prep=>!doc.lines.some(other=>other.recipe_id===prep.id)):[]}
+    <div className="recipe-row-name">{line.recipe_id?<button type="button" className="recipe-name-button" aria-label={`查看${line.name}組成`} onClick={()=>{setExpandedPrep(line.recipe_id!);root.current?.querySelector('.recipe-component-tabs')?.scrollIntoView({block:'nearest',behavior:'smooth'});}}>{line.name}<span className="recipe-tag">配件</span><ChevronDown size={16}/></button>:<RecipeIngredientQuickPick catalog={sharedCatalog} storeId={storeId} label={`第${index+1}項食材名稱`} name={workspace.purchaseCatalogCodes?.[code]?.name||ingredients.find(item=>item.ingredient_id&&item.ingredient_id===line.ingredient_id)?.name||line.name} options={ingredients} disabled={locked||readOnly} preparations={storeId?prepChoices.filter(prep=>!doc.lines.some(other=>other.recipe_id===prep.id)):[]}
      choosePrep={id=>{linkPrep(line,id);setExpandedPrep(id);}}
      choose={(item,row)=>chooseIngredient(line,item,row)} create={workspace.can_price?onCreateIngredient:undefined}/>}{!storeId&&!line.recipe_id&&supplierContext&&<small className="recipe-supplier-context">{supplierContext}</small>}{!worksheet&&recipeNoteText(line,doc.notes)&&<small className="recipe-source-micro">{recipeNoteText(line,doc.notes)}</small>}</div>
     <div className="recipe-quantity"><input data-quantity-id={line.id} aria-label={`${line.name}用量`} type="number" inputMode="decimal" min="0" value={line.quantity} placeholder="用量" onChange={e=>updateLine(line.id,{quantity:e.target.value})}/><select aria-label={`${line.name}單位`} value={measureUnit(line.unit)} onChange={e=>updateLine(line.id,{unit:e.target.value})}>{[...new Set([measureUnit(line.unit),...units])].map(u=><option key={u} value={u}>{u||'請選單位'}</option>)}</select>{renderLossLabel(line,'detail')}</div>
@@ -307,7 +309,7 @@ export default function RecipeEditor({onEditParent,storeName,storeId,parentRecip
      {picking&&<div className="recipe-picker-results"><div className="recipe-picker-tabs">{([['all','全部'],['products','食材'],['prep','配件']] as const).map(([value,label])=><button key={value} aria-pressed={kind===value} onClick={()=>setKind(value)}>{label}</button>)}</div>
       <div className="recipe-match-list">
        {kind!=='prep'&&products.slice(0,15).map(item=><button key={item.key} type="button" aria-label={`加入${item.name}`} onClick={()=>choosePick(item.name,recipeUnit(item.unit),item.product_id,undefined,item.ingredient_id)}><span><strong>{item.name}</strong><small>品號 {item.ingredient_code} · {item.price?`${recipeMoney(item.price.cost_price??item.price.price)}／${item.price.unit}`:'待進價'}</small></span><Plus size={19}/></button>)}
-       {kind!=='prep'&&storeId&&<RecipeIngredientQuickPick storeId={storeId} label="搜尋食材" name="" searchTerm={search}
+       {kind!=='prep'&&storeId&&<RecipeIngredientQuickPick catalog={sharedCatalog} storeId={storeId} label="搜尋食材" name="" searchTerm={search}
         options={ingredients} disabled={locked||readOnly} create={workspace.can_price?onCreateIngredient:undefined}
         choose={item=>{
          choosePick(item.name,recipeUnit(item.unit),item.product_id,undefined,item.ingredient_id);
@@ -376,7 +378,7 @@ export default function RecipeEditor({onEditParent,storeName,storeId,parentRecip
      <div hidden={!showEntry&&doc.lines.length>0}><div className="recipe-row-main recipe-row-with-code">
       <span className="recipe-material-code">—</span>
       <div className="recipe-row-name">
-       <RecipeIngredientQuickPick key={entryKey} label="輸入食材或配件關鍵字" name="" storeId={storeId}
+       <RecipeIngredientQuickPick catalog={sharedCatalog} key={entryKey} label="輸入食材或配件關鍵字" name="" storeId={storeId}
         options={ingredients} preparations={prepChoices} choosePrep={placePrep} choose={placeEntry} disabled={locked}
         createPrep={onCreatePrep?name=>void afterPrices(()=>onCreatePrep(name)):undefined}
         create={workspace.can_price?onCreateIngredient:undefined}/>
