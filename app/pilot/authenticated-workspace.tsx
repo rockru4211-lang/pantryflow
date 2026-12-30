@@ -46,9 +46,9 @@ import ReadOnlyStoreWorkspace from './read-only-store-workspace';
 import {appError,isStoreReadOnly,canManageStores,canManageMembers,canManageBusiness,canViewReports,hasCrossStore,type AppStore,type ReauthStore} from "@/lib/app-workspace";
 import {AuthShell,FormalAppShell,type ShellRole,type ShellView} from "./app-shell";
 
-type Props={session:Pick<Session,'user'>;profile:{display_name:string|null;role:string|null};stores:AppStore[];reauthStores?:ReauthStore[];selectedStoreId:string;versionPanel:ReactNode;onStoreChange:(id:string,navigation?:StoreNavigation)=>Promise<void>;onChanged:()=>Promise<void>;onSignOut:()=>Promise<void>;onChangePassword?:(current:string,next:string)=>Promise<string|null>;demo?:boolean;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void};
+type Props={session:Pick<Session,'user'>;profile:{display_name:string|null;role:string|null};stores:AppStore[];reauthStores?:ReauthStore[];onVerifyStore?:(id:string)=>Promise<void>;selectedStoreId:string;versionPanel:ReactNode;onStoreChange:(id:string,navigation?:StoreNavigation)=>Promise<void>;onChanged:()=>Promise<void>;onSignOut:()=>Promise<void>;onChangePassword?:(current:string,next:string)=>Promise<string|null>;demo?:boolean;registerLeave?:(handler:(()=>Promise<boolean>)|null)=>void};
 export default function AuthenticatedWorkspace(props:Props){return <WorkspaceMemory scope={`${props.session.user.id}:${props.selectedStoreId}`}><WorkspaceContent key={`${props.session.user.id}:${props.selectedStoreId}`} {...props}/></WorkspaceMemory>;}
-function WorkspaceContent({session,profile,stores,reauthStores=[],selectedStoreId,versionPanel,onStoreChange,onChanged,onSignOut,onChangePassword,demo=false,registerLeave}:Props){
+function WorkspaceContent({session,profile,stores,reauthStores=[],onVerifyStore,selectedStoreId,versionPanel,onStoreChange,onChanged,onSignOut,onChangePassword,demo=false,registerLeave}:Props){
   const [advancedInventory,setAdvancedInventory]=useState(false);
   const [countStartPage, setCountStartPage] = useNavigationState<"overview" | "import" | "setup" | "management" | "catalog" | "start" | "details">('countStartPage',"overview");
   const [switchingTo,setSwitchingTo]=useState<string>();
@@ -187,10 +187,21 @@ function WorkspaceContent({session,profile,stores,reauthStores=[],selectedStoreI
       setSwitchingTo(stores.find(store=>store.id===id)?.name||'');
       await onStoreChange(id,navigation);editedScope.current='';return true;
     }catch(error){
-      setSwitchError(error instanceof Error&&error.message==='REQUEST_TIMEOUT'?'切換門市逾時，請再選一次門市。':appError(error));
+      setSwitchError(error instanceof Error&&error.message==='STORE_REAUTH_REQUIRED'?'目標門市需要重新驗證，目前門市未變更。':error instanceof Error&&error.message==='REQUEST_TIMEOUT'?'切換門市逾時，請再選一次門市。':appError(error));
       return false;
     }finally{switchLock.current=false;setSwitchingTo(undefined);}
   };
+  async function verifyStore(store:ReauthStore){
+    if(switchLock.current||!onVerifyStore)return;
+    switchLock.current=true;
+    try{
+      if(!window.confirm('要重新驗證並切換到 '+store.name+' 嗎？請先儲存目前的工作。'))return;
+      if(leaveCount.current&&!await leaveCount.current())return;
+      setSwitchingTo(store.name);
+      await onVerifyStore(store.id);
+    }catch{setSwitchError('無法重新驗證，請確認連線後重試。');}
+    finally{switchLock.current=false;setSwitchingTo(undefined);}
+  }
   const signOut=async()=>{if(leaveCount.current&&!await leaveCount.current())return;setView("home");await onSignOut();};
   const go=(next:ShellView)=>{if(!switchLock.current)void navigate(next);};
   const openWork=(row:WorkEntry,month:string)=>{
@@ -270,5 +281,5 @@ function WorkspaceContent({session,profile,stores,reauthStores=[],selectedStoreI
     if(view==='settings')return <MyWorkspace store={selectedStore} canChangePassword={canChangePassword} demo={demo} onNavigate={go} onCountSettings={()=>openCount('catalog')} onSignOut={()=>void signOut()}/>;
     return <CountWorkspace simpleField={mobileWorkflow} key={`${selectedStoreId}:${historicSession||'current'}`} stores={[selectedStore]} organizationId={selectedStore.organization_id} session={session} initialPage={countStartPage} initialSessionId={historicSession} returnLabel={`返回${titles[countReturnView]||'首頁'}`} onBack={()=>setView(countReturnView)} canViewFullDetails={role!=='STAFF'} canOperateStock={['STAFF','SUPERVISOR'].includes(role)} canManage={role==='SUPERVISOR'||role==='OWNER'} canImport={role==='SUPERVISOR'||role==='OWNER'||(role==='LOGISTICS'&&currentBusinessType==='SINGLE_RESTAURANT')} businessType={currentBusinessType} registerLeave={handler=>{leaveCount.current=handler;registerLeave?.(handler);}}/>;
   };
-  return <FormalAppShell mobileWorkflow={mobileWorkflow} accountControl={desktopAccount?<DesktopAccountMenu displayName={profile.display_name} storeName={selectedStore.name} demo={demo} disabled={switching} onChangePassword={canChangePassword?onChangePassword:undefined} onSignOut={signOut}/>:undefined} canNavigate={target=>viewAccess(selectedStore,target)} peopleManagementEnabled={canManageMembers(selectedStore)} role={role} functionLabel={selectedStore.work_functions?.map(f=>functionLabels[f]).join('・')} businessType={currentBusinessType} crossStoreEnabled={hasCrossStore(selectedStore)} reportsEnabled={canViewReports(selectedStore)} readOnly={isStoreReadOnly(selectedStore)} switchingStore={switching} storeName={selectedStore.name} stores={stores} storeId={selectedStoreId} onStoreChange={id=>void changeStore(id)} view={view==='count'&&!mobileWorkflow&&!selectedStore.work_functions?.includes('FIELD')&&currentBusinessType==='SINGLE_RESTAURANT'&&role==='LOGISTICS'?'inventory-monthly':view} activeView={desktopAccount&&navRoot==='settings'?'home':navRoot} onNavigate={go}>{reauthStores.length>0&&<p className="shell-note" role="status">您另有 {reauthStores.map(store=>store.name).join('、')} 的門市授權；依該店登入期限，需重新登入後才能切換。</p>}{switchError&&<p className="pilot-message" role="alert">{switchError}</p>}{switching&&<p role="status">{switchingTo?`正在切換至 ${switchingTo}…`:'正在切換門市…'}</p>}<div inert={switching} aria-busy={switching} style={switching?{opacity:0.55}:undefined} onChangeCapture={()=>{editedScope.current=`${selectedStoreId}:${view}`;}}><RememberPosition key={`${selectedStoreId}:${view}`} name={view}>{workspace()}</RememberPosition></div></FormalAppShell>;
+  return <FormalAppShell mobileWorkflow={mobileWorkflow} accountControl={desktopAccount?<DesktopAccountMenu displayName={profile.display_name} storeName={selectedStore.name} demo={demo} disabled={switching} onChangePassword={canChangePassword?onChangePassword:undefined} onSignOut={signOut}/>:undefined} canNavigate={target=>viewAccess(selectedStore,target)} peopleManagementEnabled={canManageMembers(selectedStore)} role={role} functionLabel={selectedStore.work_functions?.map(f=>functionLabels[f]).join('・')} businessType={currentBusinessType} crossStoreEnabled={hasCrossStore(selectedStore)} reportsEnabled={canViewReports(selectedStore)} readOnly={isStoreReadOnly(selectedStore)} switchingStore={switching} storeName={selectedStore.name} stores={stores} storeId={selectedStoreId} onStoreChange={id=>void changeStore(id)} view={view==='count'&&!mobileWorkflow&&!selectedStore.work_functions?.includes('FIELD')&&currentBusinessType==='SINGLE_RESTAURANT'&&role==='LOGISTICS'?'inventory-monthly':view} activeView={desktopAccount&&navRoot==='settings'?'home':navRoot} onNavigate={go}>{reauthStores.length>0&&<p className="shell-note" role="status">{reauthStores.map(store=><span key={store.id}>{store.name} 登入已逾時。{onVerifyStore&&<button type="button" className="text-button" disabled={switching} onClick={()=>void verifyStore(store)}>重新驗證並切換至 {store.name}</button>}</span>)}</p>}{switchError&&<p className="pilot-message" role="alert">{switchError}</p>}{switching&&<p role="status">{switchingTo?`正在切換至 ${switchingTo}…`:'正在切換門市…'}</p>}<div inert={switching} aria-busy={switching} style={switching?{opacity:0.55}:undefined} onChangeCapture={()=>{editedScope.current=`${selectedStoreId}:${view}`;}}><RememberPosition key={`${selectedStoreId}:${view}`} name={view}>{workspace()}</RememberPosition></div></FormalAppShell>;
 }

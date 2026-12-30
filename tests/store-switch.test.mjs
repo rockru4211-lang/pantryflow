@@ -20,7 +20,7 @@ function harness({contextError,registrationError,missingTarget=false,wrongUser=f
  const events=[],writes=[];
  const stores=[{id:'one',name:'BeApe',organization_id:'org',role:'SUPERVISOR',access_mode:'EDIT'},
   ...missingTarget?[]:[{id:'two',name:'Gras',organization_id:'org',role:'SUPERVISOR',access_mode:readOnly?'VIEW':'EDIT'}]];
- const scope={exports:{},session:{user:{id:'actor'}},workspaceUser:{current:'actor'},authOperation:{current:false},workspaceRequest:{current:0},
+ const scope={exports:{},storePins:{current:new Map()},pinStore:(pins,user,id)=>{pins.set(user,id);writes.push(['memory','count-store:'+user,id]);},session:{user:{id:'actor'}},workspaceUser:{current:'actor'},authOperation:{current:false},workspaceRequest:{current:0},
   normalizeBaihuayuanStores:storeModule.exports.normalizeBaihuayuanStores,deviceId:()=> 'device',
   settleLoginDevice:async(...args)=>{events.push('settle');if(settling)await settling();return settleLoginDevice(...args);},
   operationDeadline:(run,milliseconds)=>operationDeadline(run,timeout??milliseconds),
@@ -107,4 +107,29 @@ test('desktop store switching carries the table and month without carrying the o
  assert.equal(calls[0][1].receiptDateRange.to,'2026-11-02');
  assert.ok(Object.hasOwn(calls[0][1],'receiptBatchId'));
  assert.equal(calls[0][1].receiptBatchId,undefined);
+});
+
+test('a refresh cannot substitute a remaining store when the pinned one requires reauthentication',async()=>{
+ const loadNode=component.body.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='loadWorkspace');
+ const {resolveStore,preferredStoreId}=await import('../lib/workspace-store.ts');
+ for(const [current,other] of [['BeApe','Gras'],['Gras','BeApe']]){
+  const calls=[],writes=[],session={user:{id:'actor'},access_token:'token'};
+  const scope={exports:{},workspaceUser:{current:'actor'},workspaceToken:{current:'token'},workspaceRequest:{current:0},
+   devicePreference:{},storePins:{current:new Map([['actor',current]])},preferredStoreId,resolveStore,
+   checkCompatibility:async()=>true,readLoginMemory:()=>null,parseOwnerSetup:()=>({required:false}),
+   normalizeBaihuayuanStores:storeModule.exports.normalizeBaihuayuanStores,
+   setSelectedStoreId:id=>writes.push(id),setBlockedStore:value=>writes.push(value),
+   supabase:{from:()=>({select:()=>({eq:()=>({single:async()=>({data:{role:'STAFF'}})})})}),
+    rpc:async name=>{calls.push(name);return {data:name==='management_invitation'?{invitations:[]}:name==='get_app_context'?{
+     user_id:'actor',stores:[{id:other,name:other,organization_id:'org',role:'STAFF',access_mode:'EDIT'}],reauth_stores:[{id:current,name:current}]
+    }:{}};}}};
+  for(const key of ['WorkspaceError','Session','Invitations','Busy','Initializing'])scope['set'+key]=()=>{};
+  runInNewContext(compile(parseNode.getText(policy)),scope);
+  runInNewContext(compile(loadNode.getText(client)),scope);
+  await scope.loadWorkspace(session);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].name,current);
+  assert.equal(writes[0].expired,true);
+  assert.equal(calls.includes('register_app_device'),false);
+ }
 });

@@ -19,7 +19,8 @@ import EmailAccountForm, { MailNotice } from "./email-account-form";
 import PasswordInput from "./password-input";
 import { parseAppContext, type AppStore,type ReauthStore } from "@/lib/app-workspace";
 import { normalizeBaihuayuanStores } from "@/lib/baihuayuan";
-import {loginIdentityStore,openingStore} from '@/lib/store-access';
+import {preferredStoreId,pinStore,resolveStore,personalForAll} from '@/lib/workspace-store';
+import {loginIdentityStore} from '@/lib/store-access';
 import {rememberStoreNavigation,type StoreNavigation} from './workspace-memory';
 import AuthenticatedWorkspace from "./authenticated-workspace";
 import OwnerSetupFlow from "./owner-setup";
@@ -52,6 +53,8 @@ export default function PilotClient() {
   const [stores, setStores] = useState<Store[]>([]);
   const [reauthStores,setReauthStores]=useState<ReauthStore[]>([]);
   const [invitations,setInvitations]=useState<ManagementInvitation[]>([]);
+  const storePins=useRef(new Map<string,string>());
+  const [blockedStore,setBlockedStore]=useState<{user:string;name:string;expired:boolean;choices:Store[]}>();
   const [selectedStoreId, setSelectedStoreId] = useState("");
   const [mode, setMode] = useState<"welcome" | "login" | "signup" | "staff-activate" | "forgot" | "reset">("welcome");
   const [loginContext,setLoginContext]=useState<LoginContext>();
@@ -95,7 +98,7 @@ export default function PilotClient() {
   const [schemaVersion, setSchemaVersion] = useState("checking");
   const [schemaError, setSchemaError] = useState("");
 
-  async function expireSession(fullLogin=false,expectedUserId=workspaceUser.current||undefined,expectedStoreId?:string,expectedToken?:string){
+  async function expireSession(fullLogin=false,expectedUserId=workspaceUser.current||undefined,expectedStoreId?:string,expectedToken?:string,requestedStore?:string){
     // An old store/identity request must never sign out the next login.
     const request=workspaceRequest.current;
     if(!expectedUserId||workspaceUser.current!==expectedUserId||(expectedStoreId&&selectedStoreId!==expectedStoreId)||authOperation.current)return;
@@ -105,7 +108,8 @@ export default function PilotClient() {
     const memory=readLoginMemory();
     const remembered=readRememberedPerson();
     try{sessionStorage.removeItem(openSessionKey(expectedUserId));}catch{}
-    await supabase.auth.signOut({scope:'local'});
+    const signedOut=await supabase.auth.signOut({scope:'local'});
+    if(requestedStore&&!signedOut?.error)pinStore(storePins.current,expectedUserId,requestedStore,true);
     setSession(null);setAuthPassword('');setStaffPin('');setReauthOnly(false);
     setRememberPersonChecked(!!remembered);
     setStaffIdentifier(remembered);
@@ -123,7 +127,7 @@ export default function PilotClient() {
     window.addEventListener("count-reauth-request",reauthenticate);
     return()=>window.removeEventListener("count-reauth-request",reauthenticate);
   });
-  const connectionLost=useSessionPolicy(session?.user.id,selectedStoreId,session?.access_token,expireSession);
+  const connectionLost=useSessionPolicy(session?.user.id,blockedStore?.user===session?.user.id?"":selectedStoreId,session?.access_token,expireSession);
 
   async function checkCompatibility() {
     const { data, error } = await supabase.rpc("get_app_schema_version");
@@ -138,7 +142,7 @@ export default function PilotClient() {
     return true;
   }
 
-  async function loadWorkspace(activeSession: Session | null,requestedPersonal?:boolean) {
+  async function loadWorkspace(activeSession: Session | null,requestedPersonal?:boolean,explicitTarget?:string) {
     const request = ++workspaceRequest.current;
     if(activeSession&&requestedPersonal!==undefined)devicePreference.current={token:activeSession.access_token,personal:requestedPersonal};
     const personalPreference=activeSession&&devicePreference.current&&sameAuthSession(devicePreference.current.token,activeSession.access_token)?devicePreference.current.personal:undefined;
@@ -210,30 +214,41 @@ export default function PilotClient() {
     } catch { setWorkspaceError("無法讀取門市權限，請重新載入。"); setBusy(false); setInitializing(false); return; }
     const previousMemory=readLoginMemory();
     let hadOpening=false;try{hadOpening=sessionStorage.getItem(openSessionKey(activeSession.user.id))==='active';}catch{}
-    let preferredStore="";try{preferredStore=localStorage.getItem(`count-store:${activeSession.user.id}`)||"";}catch{}
-    const firstStore=openingStore(storeData,preferredStore);
+    const userId=activeSession.user.id;
+    const preferredStore=explicitTarget||preferredStoreId(storePins.current,userId);
+    const firstStore=resolveStore(storeData,preferredStore);
+    if(preferredStore&&!firstStore&&!setup.required){
+      const expired=nextReauthStores.find(store=>store.id===preferredStore);
+      setBlockedStore({user:userId,name:expired?.name||'原門市',expired:!!expired,choices:storeData});
+      setBusy(false);setInitializing(false);
+      return;
+    }
     if(firstStore&&firstStore.is_active!==false){
       let id:string;try{id=deviceId();}catch{id=crypto.randomUUID();}
       const registration=await supabase.rpc('register_app_device',{p_store_id:firstStore.id,p_device_id:id,p_label:/Mobi|Android/i.test(navigator.userAgent)?'手機瀏覽器':'電腦瀏覽器'});
       if(request!==workspaceRequest.current)return;
       if(registration.error){setWorkspaceError('無法確認裝置授權，請重新載入。');setBusy(false);setInitializing(false);return;}
-      let policy=registration.data as unknown as DevicePolicy;
+      const policy=registration.data as unknown as DevicePolicy;
       const storePolicies=new Map<string,DevicePolicy>([[firstStore.id,policy]]);
       const personal=policy.authorized&&policy.remember_device&&policy.device_type==='PERSONAL';
-      // Existing sessions do not become remembered devices merely by opening a tab.
       if(!hadOpening&&(!personal||policy.reauth_days===0)){await expireSession();setBusy(false);setInitializing(false);return;}
       if(hadOpening){
         try{
-          for(const store of storeData.filter(s=>s.is_active!==false)){
-            const registered=store.id===firstStore.id?registration:await supabase.rpc('register_app_device',{p_store_id:store.id,p_device_id:id});
+          // Decide once, before choosing any store. Never extend trust from one store to another.
+          for(const store of storeData){
+            if(store.id===firstStore.id)continue;
+            const registered=await supabase.rpc('register_app_device',{p_store_id:store.id,p_device_id:id});
             if(request!==workspaceRequest.current)return;
             if(registered.error)throw registered.error;
-            const settled=await settleLoginDevice(registered.data as unknown as DevicePolicy,personalPreference,{
+            storePolicies.set(store.id,registered.data as unknown as DevicePolicy);
+          }
+          const usePersonalDevice=personalForAll([...storePolicies.values()],personalPreference);
+          for(const store of storeData){
+            const settled=await settleLoginDevice(storePolicies.get(store.id)!,usePersonalDevice,{
               authorize:async()=>{const grant=await supabase.rpc('app_operation',{p_store_id:store.id,p_action:'device.authorize',p_data:{id,device_type:'PERSONAL'},p_request_id:crypto.randomUUID()});if(grant.error)throw grant.error;},
-              choose:async personal=>await supabase.rpc('choose_app_device',{p_store_id:store.id,p_device_id:id,p_personal:personal}),
+              choose:async personal=>supabase.rpc('choose_app_device',{p_store_id:store.id,p_device_id:id,p_personal:personal}),
             });
             if(request!==workspaceRequest.current)return;
-            if(store.id===firstStore.id)policy=settled;
             storePolicies.set(store.id,settled);
           }
         }catch{if(request===workspaceRequest.current){setWorkspaceError('暫時無法確認登入設定，請確認連線後重新載入。');setBusy(false);setInitializing(false);}return;}
@@ -263,9 +278,11 @@ export default function PilotClient() {
     // A permission heartbeat must not restart the active editor's reads when its scope is unchanged.
     setStores(old=>JSON.stringify(old)===JSON.stringify(storeData)?old:storeData);
     setReauthStores(nextReauthStores);
-    let rememberedStore = "";
-    try { rememberedStore = localStorage.getItem(`count-store:${activeSession.user.id}`) || ""; } catch { /* Storage may be unavailable in a private browser. */ }
-    setSelectedStoreId(current => (storeData ?? []).some(store => store.id === current) ? current : (storeData ?? []).find(store => store.id === rememberedStore)?.id || firstStore?.id || "");
+    if(firstStore){
+      pinStore(storePins.current,userId,firstStore.id,!!explicitTarget);
+      setSelectedStoreId(firstStore.id);
+    }
+    setBlockedStore(undefined);
     setStaffPin("");
     setActivationCode("");
     setConfirmationPin("");
@@ -287,13 +304,16 @@ export default function PilotClient() {
       if(context.user_id!==userId)throw Error('APP_FORBIDDEN');
       const available=normalizeBaihuayuanStores(context.stores).map(store=>({...store,organizations:{business_type:store.business_type}}));
       const target=available.find(store=>store.id===id);
-      if(!target)throw Error('APP_FORBIDDEN');
+      if(!target){
+        if(context.reauth_stores?.some(store=>store.id===id))throw Error('STORE_REAUTH_REQUIRED');
+        throw Error('APP_FORBIDDEN');
+      }
       if(target.is_active!==false){
         const device=deviceId();
         const registration=await supabase.rpc('register_app_device',{p_store_id:target.id,p_device_id:device}).abortSignal(signal);
         if(registration.error)throw registration.error;
         if(signal.aborted||!current())throw Error('STORE_ACCESS_CHANGED');
-        await settleLoginDevice(registration.data as unknown as DevicePolicy,undefined,{
+        await settleLoginDevice(registration.data as unknown as DevicePolicy,false,{
           authorize:async()=>{throw Error('APP_FORBIDDEN');},
           choose:async personal=>supabase.rpc('choose_app_device',{p_store_id:target.id,p_device_id:device,p_personal:personal}).abortSignal(signal),
         });
@@ -304,7 +324,7 @@ export default function PilotClient() {
     // Commit the target and its fresh permissions together, after every check succeeds.
     if(navigation)rememberStoreNavigation(userId,target.id,navigation);
     setStores(available);setReauthStores(reauthStores);setSelectedStoreId(target.id);
-    try{localStorage.setItem(`count-store:${userId}`,target.id);}catch{}
+    pinStore(storePins.current,userId,target.id,true);
   }
 
   useEffect(() => {
@@ -622,6 +642,13 @@ export default function PilotClient() {
     </div></div></section></AuthShell>;
   }
 
+  if(session&&blockedStore?.user===session.user.id)return <AuthShell><section className="admin-login-stage"><div className="admin-login-frame"><AuthTopbar/><div className="admin-login-content">
+    <h2>{blockedStore.name} 已暫停操作</h2>
+    <p role="alert">{blockedStore.expired?'登入期限已到，請重新驗證後回到原門市。':'目前無法使用原門市，請重新確認權限或自行選擇門市。'}</p>
+    <button className="primary" disabled={busy} onClick={()=>void expireSession()}>重新驗證</button>
+    <button className="text-button" disabled={busy} onClick={()=>{setBusy(true);void loadWorkspace(session);}}>重新檢查權限</button>
+    {blockedStore.choices.map(store=><button key={store.id} className="text-button" disabled={busy} onClick={()=>{setBusy(true);void loadWorkspace(session,undefined,store.id);}}>切換至 {store.name}</button>)}
+  </div></div></section></AuthShell>;
   if(invitations.length&&session)return <InvitationConfirmation invitations={invitations} onChanged={()=>loadWorkspace(session)} onSignOut={async()=>{setInvitations([]);setMode('welcome');await supabase.auth.signOut({scope:'local'});}}/>;
 
   if (!profile) return <AuthShell><p className="pilot-message" role="alert">無法讀取帳號資料，請重新開啟 App。</p></AuthShell>;
@@ -632,6 +659,11 @@ export default function PilotClient() {
 
   return <><div role="status" aria-live="polite" hidden={!connectionLost} className="session-connection-notice">連線中斷，正在重新連線；目前畫面已保留。尚未成功儲存的資料請勿關閉頁面。</div><AuthenticatedWorkspace key={session.user.id} session={session} profile={profile} stores={stores} reauthStores={reauthStores} selectedStoreId={selectedStoreId} versionPanel={versionPanel}
     onStoreChange={switchWorkspaceStore}
+    onVerifyStore={async id=>{
+      if(!reauthStores.some(s=>s.id===id)||workspaceUser.current!==session.user.id)return;
+      // The user explicitly requested this store. Grant no access until a fresh login confirms it.
+      await expireSession(false,session.user.id,selectedStoreId,session.access_token,id);
+    }}
     onChanged={()=>loadWorkspace(session)} onChangePassword={changePassword}
     onSignOut={async()=>{setMode("welcome");setReauthOnly(false);clearLoginMemory();setMessage("");await supabase.auth.signOut({scope:"local"});}}/></>;
 }
