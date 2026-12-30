@@ -37,7 +37,7 @@ test('actual staff and supervisor receipt routes expose upload, gallery and reta
   const {default:Entry}=await vite.ssrLoadModule('/app/pilot/receiving-workspace.tsx');
   for(const role of ['STAFF','SUPERVISOR'])for(const initialPage of ['list','upload','status','review','published']){
    const html=renderToStaticMarkup(React.createElement(Entry,{storeId:'store',organizationId:'org',userId:'user',role,businessType:'SINGLE_RESTAURANT',initialPage,initialBatchId:'old-receipt',onBack:()=>{}}));
-   assert.match(html,/拍攝貨單/);assert.match(html,/選擇照片/);assert.match(html,/capture="environment"/);assert.match(html,/需要重拍/);
+   assert.match(html,/拍攝貨單/);assert.match(html,/選擇照片/);assert.match(html,/capture="environment"/);assert.doesNotMatch(html,/需要重拍/);assert.match(html,/預備貨/);
    assert.match(html,/貨單上傳.*貨單紀錄/);
    assert.doesNotMatch(html,/核對收貨|確認收貨|AI 識別中|單價|開始核對/);
   }

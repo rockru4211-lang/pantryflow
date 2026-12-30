@@ -31,7 +31,7 @@ function ReceiptAccountingBody(props:Props){
  const load=useCallback(async(background=false)=>{
   if(background&&(paused.current||flight.current||document.visibilityState!=='visible'))return;
   flight.current?.abort();const controller=new AbortController(),version=++sequence.current;flight.current=controller;
-  try{const rows=await readScopedReceiptAccounts(storeId,controller.signal,from,to,supplier);if(version===sequence.current&&!controller.signal.aborted&&(!background||!paused.current)){setAccounts(rows);setLoadedScope(readScope);setLastRead(new Date().toLocaleTimeString('zh-TW',{hour12:false}));setError('');}}
+  try{const rows=await readScopedReceiptAccounts(storeId,controller.signal,from||(to?'0001-01-01':''),to,supplier);if(version===sequence.current&&!controller.signal.aborted&&(!background||!paused.current)){setAccounts(rows);setLoadedScope(readScope);setLastRead(new Date().toLocaleTimeString('zh-TW',{hour12:false}));setError('');}}
   catch(e){if(version===sequence.current&&!controller.signal.aborted)setError(receiptReadError(e));}
   finally{if(version===sequence.current&&!controller.signal.aborted){setLoading(false);flight.current=null;}}
  },[storeId,from,to,supplier,readScope]);
@@ -46,7 +46,7 @@ function ReceiptAccountingBody(props:Props){
  function begin(row:ReceiptAccount,rowKey?:string){if(props.editing||!row.can_edit||row.record_state!=='LIVE'||!!error)return;setQueue(filtered.filter(r=>r.supplier_name===row.supplier_name));setEdit({batchId:row.batch_id,rowKey});setSaveError('');}
  function openSource(id:string){const row=accounts.find(r=>r.batch_id===id);if(row?.can_edit&&row.record_state==='LIVE')begin(row);else props.onSource(id);}
  function close(){setEdit(null);props.onEditClosed?.();void load();}
- async function download(){try{const codeCatalog=await readIngredientMatching(storeId,new AbortController().signal);const rows=filtered.flatMap(a=>a.lines.map(l=>({'進貨日期':a.receipt_date||'','供應商':a.supplier_name,'貨單分類':(a.receipt_categories||[]).join('、'),'貨單號碼':a.document_number||'','食材編碼':codeCatalog?.ingredients.find(i=>i.id===l.ingredient_id)?.canonical_code||codeCatalog?.ingredients.find(i=>i.id===l.ingredient_id)?.ingredient_code||'','品名':l.product_name,'分類':l.category,'包裝規格':l.specification,'進貨單位':l.unit,'進貨數量':l.quantity??'','未稅單價':l.unit_price??'','未稅金額':l.subtotal??'','備註':l.note})));await exportRows(rows,'xlsx',`進貨明細_${from||'全部'}_${to||'全部'}`);}catch{setSaveError('匯出未完成，請重試。');}}
+ async function download(){try{const codeCatalog=await readIngredientMatching(storeId,new AbortController().signal);const rows=filtered.flatMap(a=>a.lines.map(l=>({'進貨日期':a.receipt_date||'','預備貨月份':a.reserve_month||'','供應商':a.supplier_name,'貨單分類':(a.receipt_categories||[]).join('、'),'貨單號碼':a.document_number||'','食材編碼':codeCatalog?.ingredients.find(i=>i.id===l.ingredient_id)?.canonical_code||codeCatalog?.ingredients.find(i=>i.id===l.ingredient_id)?.ingredient_code||'','品名':l.product_name,'分類':l.category,'包裝規格':l.specification,'進貨單位':l.unit,'進貨數量':l.quantity??'','未稅單價':l.unit_price??'','未稅金額':l.subtotal??'','備註':l.note})));await exportRows(rows,'xlsx',`進貨明細_${from||'全部'}_${to||'全部'}`);}catch{setSaveError('匯出未完成，請重試。');}}
  const activeQueue=props.editBatchId?filtered.filter(a=>a.supplier_name===accounts.find(r=>r.batch_id===editId)?.supplier_name):queue;
  const queueIndex=activeQueue.findIndex(r=>r.batch_id===editId);
  const nextId=queueIndex>=0?activeQueue.slice(queueIndex+1).find(r=>r.record_state==='LIVE'&&r.can_edit)?.batch_id||null:null;

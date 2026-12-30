@@ -16,6 +16,7 @@ export async function uploadReceiptPhotoGroup(
   photos: Photo[],
   sameReceipt: boolean,
   deduplicate: boolean,
+  reserveMonth = "",
 ): Promise<ReceiptPhotoUpload> {
   const mode = sameReceipt ? 'SAME_RECEIPT' : 'SEPARATE_RECEIPTS';
   const rpc = deduplicate ? 'begin_baihuayuan_receipt_upload' : 'begin_pilot_receipt_upload';
@@ -23,7 +24,7 @@ export async function uploadReceiptPhotoGroup(
     p_store_id: storeId,
     p_group_mode: mode,
     p_fingerprint: await receiptFingerprint(mode, photos.map(photo => photo.hash)),
-    p_documents: photos.map(({file, hash}) => ({sha256: hash, name: file.name, mime_type: file.type, byte_size: file.size})),
+    p_documents: photos.map(({file, hash}) => ({...(reserveMonth ? {reserve_month: reserveMonth} : {}),sha256: hash, name: file.name, mime_type: file.type, byte_size: file.size})),
   };
   async function begin() {
     const {data, error} = await client.rpc(rpc, args);

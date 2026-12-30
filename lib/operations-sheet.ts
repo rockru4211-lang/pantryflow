@@ -15,7 +15,8 @@ export function sortInventorySheetRows(rows:SheetRow[],saved:SheetRow[]){
   .map(({row})=>row);
 }
 export function sheetRowInDateRange(row:SheetRow,range?:WorkDateRange){
- const date=row.values.date||(row.meta as {workDate?:string}|undefined)?.workDate;
+ const reserve=(row.meta as {reserveMonth?:string}|undefined)?.reserveMonth;
+ const date=reserve?reserve+"-01":row.values.date||(row.meta as {workDate?:string}|undefined)?.workDate;
  return !range||!date||date>=range.from&&date<=range.to;
 }
 export type SheetColumn={key:string;label:string;type?:'text'|'number'|'date';readonly?:boolean;importAliases?:string[];pricingBasis?:boolean;display?:(row:SheetRow)=>string;placeholder?:string;options?:string[];select?:boolean;required?:boolean;editable?:(row:SheetRow)=>boolean};

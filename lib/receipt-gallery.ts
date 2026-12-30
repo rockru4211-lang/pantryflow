@@ -1,4 +1,4 @@
-export type GalleryPhoto={id:string;path:string;mime:string;uploaded:string;uploader:string;retake:boolean};
+export type GalleryPhoto={reserve_month?:string;supplier?:string;entered?:boolean;id:string;path:string;mime:string;uploaded:string;uploader:string;retake:boolean};
 export function taipeiDay(time=Date.now()){
  return new Date(time+8*3600000).toISOString().slice(0,10);
 }

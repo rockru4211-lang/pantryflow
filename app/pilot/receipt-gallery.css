@@ -27,3 +27,20 @@ dialog.rg-view[open]{box-sizing:border-box;position:fixed;inset:0;margin:auto;wi
 .rg-strip button{flex:none;width:54px;height:66px;padding:2px;border:2px solid transparent;border-radius:10px}
 .rg-strip button[aria-current=true]{border-color:white}
 .rg-view>button:last-child{min-height:38px;font-size:14px}
+
+.rp-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin:12px 0}
+.receipt-photo-page .rp-head>*{margin:0;justify-self:start}
+.rp-modes{display:flex;border:1px solid #e2d8cd;background:#f2ede7;border-radius:13px}
+.rp-modes button{flex:1;border:none;background:none;font:inherit;font-weight:700;border-radius:12px;color:#433832;min-height:44px}
+.rp-modes button[aria-pressed=true]{background:#705447;color:white}
+.rp-modes button:last-child[aria-pressed=true],.receipt-photo-picker button.rp-submit{background:#bc4900;border-color:#bc4900;color:white}
+.rp-note{padding:8px 10px;margin:8px 0;font-size:15px}
+.rp-active,.rp-tag{color:#a03c00;background:#ffebd2;border-radius:7px;font-weight:700}
+.rp-tag{display:inline-block;font-size:13px;padding:3px 6px;white-space:nowrap}
+.beape-field-shell[data-mobile-work=true] .receipt-photo-picker .receipt-photo-actions button{min-height:88px;gap:7px}
+.rg-day>.rp-history{display:block}
+.rg-day .rp-history button{width:100%;display:grid;align-items:center;grid-template-columns:64px minmax(0,1fr) auto;gap:9px;font-size:15px;padding:8px 0;overflow-wrap:anywhere}
+.rp-history button+button{border-top:1px solid #e8e1dc}
+.rp-history button .rg-image{height:64px;aspect-ratio:1}
+.rp-history button b{position:static}
+.rp-history small{color:#6b6058;margin-top:5px}

@@ -27,7 +27,7 @@ for(const scenario of ['replace','ordinary','stale','failure','no request','same
   runInNewContext(code,scope);
   const render=()=>{i=j=0;return nodes(scope.exports.default({storeId:'store'}));};
   render();states[1]=(scenario==='same replacement'?['a'.repeat(64),'2']:['1','2']).map(hash=>({hash,file:{type:'image/jpeg'},preview:hash}));
-  render().find(n=>n.props.children==='確認上傳').props.onClick();await settle();
+  render().find(n=>n.props.children==='上傳一般進貨（2 張）').props.onClick();await settle();
   if(scenario==='same replacement'){
    assert.equal(calls.length,0);
    assert.equal(states[1].length,1);

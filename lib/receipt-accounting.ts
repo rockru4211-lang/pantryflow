@@ -1,7 +1,7 @@
 export type AccountAmounts = {net:number|null;tax:number|null;total:number|null};
 export type ReceiptAccount = AccountAmounts & {
  receipt_categories?:string[];
- batch_id:string;batch_number:string|null;receipt_date:string|null;work_date:string;uploaded_at:string;
+ reserve_month?:string|null;batch_id:string;batch_number:string|null;receipt_date:string|null;work_date:string;uploaded_at:string;
  supplier_name:string;document_number:string|null;products:string|null;line_count:number;line_net:number|null;pages:number;
  source_net:number|null;source_tax:number|null;source_total:number|null;amount_override:AccountAmounts|null;
  note:string;revision:number;source_fingerprint:string;checked_at:string|null;pending:boolean;amount_conflict:boolean;
@@ -26,7 +26,7 @@ export function filterReceiptAccounts(accounts:ReceiptAccount[],lines:AccountLin
  const unique=new Map(accounts.map(a=>[a.batch_id,a]));
  return [...unique.values()].filter(a=>{
   if(a.record_state!==record||status!=='ALL'&&a.status!==status||filters.batchId&&a.batch_id!==filters.batchId)return false;
-  const date=accountDate(a.receipt_date);
+  const date=a.reserve_month?a.reserve_month+'-01':accountDate(a.receipt_date);
   // Missing arrival dates remain visible as exceptions, never fabricated upload dates.
   if(date&&(filters.from&&date<filters.from||filters.to&&date>filters.to))return false;
   if(filters.supplier==='__SUPPLIER__'&&!filters.supplierNames.some(n=>supplierKey(n)===supplierKey(a.supplier_name)))return false;

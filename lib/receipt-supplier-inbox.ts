@@ -1,5 +1,5 @@
 export type ReceiptInboxState='FILE_MISSING'|'OCR_FAILED'|'PROCESSING'|'NEEDS_REVIEW'|'COMPLETE'|'RECEIVED';
-export type ReceiptInboxRow={
+export type ReceiptInboxRow={reserve_month?:string;
  retake_pending?:boolean;retaken_at?:string|null;batch_id:string;batch_number:string;uploaded_at:string;work_date:string;status:string;
  page_count:number;stored_page_count:number;job_status:string|null;run_status:string|null;attempt_count:number;
  last_error:string|null;supplier_name:string;raw_supplier_name?:string;supplier_id?:string|null;receipt_date:string;

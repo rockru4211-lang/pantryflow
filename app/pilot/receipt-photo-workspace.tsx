@@ -1,6 +1,6 @@
 "use client";
 import './receipt-duplicate-check.css';
-import {Camera,ImagePlus,Upload} from 'lucide-react';
+import {Camera,ImagePlus} from 'lucide-react';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {supabase} from '@/lib/supabase-browser';
 import {normalizeReceiptPhoto,receiptPhotoAccept} from '@/lib/receipt-photo';
@@ -9,6 +9,7 @@ import {receiptGroups,receiptError,sha256} from '@/lib/receipt-workflow';
 import {uploadReceiptPhotoGroup} from '@/lib/receipt-photo-upload';
 import ReceiptImage from './receipt-image';
 import ReceiptOriginalDialog from './receipt-original-dialog';
+import {nextReceiptMonth,reserveLabel} from '@/lib/receipt-reserve';
 import ReceiptGallery from './receipt-gallery';
 import type {Json} from '@/lib/database.types';
 import {receiptRead,receiptReadRows} from '@/lib/receipt-read';
@@ -70,7 +71,7 @@ export function ReceiptPhotoTasks({storeId,batchId,readOnly=false,onChanged}:{st
    onChanged?.();
   }catch(e){setError(receiptError(e));}finally{lock.current=false;setBusy('');}
  }
- if(readOnly&&!tasks.length&&!error&&!notice)return null;
+ if((readOnly||!batchId)&&!tasks.length&&!error&&!notice)return null;
  return <section className="shell-section"><div className="shell-section-head"><h2>需要重拍{tasks.length?`（${tasks.length}）`:''}</h2></div>
   {error&&<p className="shell-note" role="alert">{error}<button type="button" className="text-button" onClick={()=>void refresh().catch(()=>setError('重拍清單暫時無法讀取，請稍後重試。'))}>重新讀取</button></p>}
   {notice&&<p className="shell-note" role="status">{notice}</p>}
@@ -145,6 +146,7 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
  const [gallery,setGallery]=useState(false);
  const [photos,setPhotos]=useState<Photo[]>([]),[same,setSame]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [duplicates,setDuplicates]=useState<(string|null)[]>([]),[originalId,setOriginalId]=useState<string|null>(null);
+ const [reserve,setReserve]=useState('');
  const photoRef=useRef<Photo[]>([]),lock=useRef(false),input=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
  useEffect(()=>{photoRef.current=photos;},[photos]);
  useEffect(()=>()=>photoRef.current.forEach(p=>URL.revokeObjectURL(p.preview)),[]);
@@ -174,7 +176,7 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
     setDuplicates(already.map(item=>known.get(item.hash)!));
     already.forEach(item=>URL.revokeObjectURL(item.preview));
     const rest=photos.filter(item=>!already.includes(item));
-    setPhotos(rest);
+    setPhotos(rest);if(!rest.length)setReserve("");
     if(rest.length<=1)setSame(false);
     if(rest.length)setMessage('已略過重複的補拍照，請確認其餘照片後再上傳。');
     window.dispatchEvent(new Event('receipt-retake-change'));
@@ -188,7 +190,7 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
      await submitReplacement(storeId,task,photo.file,photo.hash);
      URL.revokeObjectURL(photo.preview);
      setPhotos(photos.filter(p=>p.hash!==photo.hash));setPending([]);
-     if(photos.length<=2)setSame(false);
+     if(photos.length<=2)setSame(false);if(photos.length===1)setReserve("");
      setMessage('已補回原貨單，未新增貨單。'+(photos.length>1?'其餘照片仍待上傳。':''));
      window.dispatchEvent(new Event('receipt-retake-change'));
      return;
@@ -198,27 +200,33 @@ export default function ReceiptPhotoWorkspace({storeId,batchId,returnLabel='返�
    setPending([]);
    for(const group of receiptGroups(photos,same)){
     try{
-     const result=await uploadReceiptPhotoGroup(supabase,storeId,group,same,true);
+     const result=await uploadReceiptPhotoGroup(supabase,storeId,group,same,true,reserve);
      if(result.duplicate)repeated.push(result.batchId);else added++;
     }catch(e){remaining.push(...group);errors.push(receiptError(e));}
    }
    photos.filter(p=>!remaining.includes(p)).forEach(p=>URL.revokeObjectURL(p.preview));setPhotos(remaining);
-   setDuplicates(repeated);
+   setDuplicates(repeated);if(!remaining.length){setReserve("");setSame(false);}
    setMessage(errors.length?`已收到 ${added} 張貨單，${errors.length} 張尚未完成，請重試上傳。${errors[0]}`:added?`已收到 ${added} 張貨單。可離開此頁，資料由行政核對。`:'');
   }catch(e){setMessage(task?receiptError(e):'未能確認重拍狀態，照片已保留。請重新核對後再試。');}finally{lock.current=false;setBusy(false);}
  }
  if(batchId)return <div className="receipt-photo-page"><button type="button" className="shell-back" onClick={onBack}>{returnLabel}</button><h1>貨單補拍</h1><ReceiptPhotoTasks storeId={storeId} batchId={batchId}/></div>;
- return <div className="receipt-photo-page"><button type="button" className="shell-back" disabled={busy} onClick={onBack}>{returnLabel}</button><h1>進貨</h1>
+ return <div className="receipt-photo-page"><div className="rp-head"><button type="button" className="shell-back" disabled={busy} onClick={onBack}>{returnLabel}</button><h1>進貨</h1></div>
   <div className="rg-tabs">{["貨單上傳","貨單紀錄"].map((title,i)=><button key={title} type="button" disabled={busy} aria-pressed={gallery===!!i} onClick={()=>setGallery(!!i)}>{title}</button>)}</div>
-  {gallery?<ReceiptGallery key={storeId} storeId={storeId}/>:<><p>拍清楚整張貨單即可，資料由行政核對。</p>
+  {gallery?<ReceiptGallery key={storeId} storeId={storeId}/>:<>
   <input ref={input} type="file" accept={receiptPhotoAccept} multiple hidden aria-label="選取貨單照片" onChange={e=>void select(e.target.files)}/>
   <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-label="拍攝貨單" onChange={e=>void select(e.target.files)}/>
-  <section className="shell-card receipt-photo-picker"><div className="receipt-photo-actions"><button type="button" className="shell-primary" disabled={busy||photos.length>=10} onClick={()=>camera.current?.click()}><Camera size={26}/>拍攝貨單</button><button type="button" className="shell-secondary" disabled={busy||photos.length>=10} onClick={()=>input.current?.click()}><ImagePlus size={26}/>選擇照片</button></div>
-   <div className="receipt-photo-caption"><strong>待上傳照片</strong><span>{photos.length} / 10 張</span></div>{!photos.length&&<div className="receipt-photo-empty"><Upload size={28}/><p>拍下完整貨單，或從相簿選取</p><small>請確認文字清楚、沒有反光</small></div>}
+  <section className="shell-card receipt-photo-picker">
+   <div className="rp-modes" role="group" aria-label="本批進貨類型">
+    <button type="button" disabled={busy} aria-pressed={!reserve} onClick={()=>setReserve('')}>{!reserve&&'✓ '}一般進貨</button>
+    <button type="button" disabled={busy} aria-pressed={!!reserve} onClick={()=>setReserve(nextReceiptMonth(taipeiDay()))}>{reserve&&'✓ '}預備貨</button>
+   </div>
+   <div className={reserve?'rp-note rp-active':'rp-note'} role="status">{reserve?reserve.slice(0,4)+' 年 '+reserveLabel(reserve):'請拍清楚整張貨單，避免反光'}</div>
+   <div className="receipt-photo-actions"><button type="button" className="shell-primary" disabled={busy||photos.length>=10} onClick={()=>camera.current?.click()}><Camera size={26}/>拍攝貨單</button><button type="button" className="shell-secondary" disabled={busy||photos.length>=10} onClick={()=>input.current?.click()}><ImagePlus size={26}/>選擇照片</button></div>
+   <div className="receipt-photo-caption"><strong>待上傳照片</strong><span>{photos.length} / 10 張</span></div>
    {!!photos.length&&<><div className="photo-grid">{photos.map((p,index)=><div key={p.hash}><ReceiptImage src={p.preview} mime={p.file.type} alt={`第 ${index+1} 張貨單`} style={{width:'100%',height:120,objectFit:'contain'}}/><button type="button" disabled={busy} aria-label={`移除第 ${index+1} 張`} onClick={()=>{URL.revokeObjectURL(p.preview);setPhotos(photos.filter(x=>x.hash!==p.hash));}}>移除</button></div>)}</div>
     {photos.length>1&&<label><input type="checkbox" checked={same} disabled={busy} onChange={e=>setSame(e.target.checked)}/>這些照片屬於同一張貨單（多頁／不同角度）</label>}
-    <button type="button" className="shell-primary full" disabled={busy} onClick={()=>void upload()}>{busy?'上傳中…':'確認上傳'}</button></>}
-   <small>一次最多 10 張</small>
+    <button type="button" className={'shell-primary full'+(reserve?' rp-submit':'')} disabled={busy} onClick={()=>void upload()}>{busy?'上傳中…':(reserve?'上傳預備貨':'上傳一般進貨')+'（'+photos.length+' 張）'}</button></>}
+
   </section>{message&&<p className="shell-note" role="status">{message}</p>}
   {!!pending.length&&!!photos.length&&<RetakeChoice tasks={pending} photos={photos} busy={busy} error={message} cancel={()=>setPending([])} choose={(task,photo)=>void upload(true,task,photo)}/>}
   <ReceiptUploadDuplicates duplicates={duplicates} onOpen={setOriginalId} onDismiss={()=>setDuplicates([])}/>

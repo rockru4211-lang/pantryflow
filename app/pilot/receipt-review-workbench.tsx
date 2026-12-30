@@ -3,7 +3,9 @@ import {ReceiptEntryCache,accessLost} from '@/lib/receipt-entry-cache';
 import {CatalogDialog,CatalogMenu,type Selection} from './catalog-actions';
 import {isHistoricalUsageLabel,uniqueCatalogCodes} from '@/lib/catalog-quick-pick';
 import type {PurchaseBaselineRow} from './purchase-baseline-table';
-import {WorkDayPicker} from './work-date-picker';
+import {nextReceiptMonth,reserveLabel} from '@/lib/receipt-reserve';
+import {taipeiDay} from '@/lib/receipt-gallery';
+import {WorkDayPicker,WorkMonthPicker} from './work-date-picker';
 import {Fragment,useCallback,useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
 import {supabase} from '@/lib/supabase-browser';
 import {operationDeadline} from '@/lib/operation-deadline';
@@ -872,6 +874,13 @@ export default function ReceiptReviewWorkbench({entryCache,storeId,batchId,initi
       {nature==='贊助'?<small>贊助不更新進價</small>:nature&&<label><input type="checkbox" style={{height:'auto',width:'auto'}} checked={!draft.entryMetadata?.skipPrice} disabled={natureLocked} onChange={e=>{const skipPrice=!e.target.checked;setDraft(d=>d?{...d,entryMetadata:{...d.entryMetadata,skipPrice}}:d);}}/>更新進價及品號</label>}
       <ReceiptStoreField storeId={storeId} storeName={row.store_name} value={targetStore} onChange={id=>{setTargetStore(id);setError('');}} disabled={saving||readOnly}/>
       <label hidden={!extraColumns&&!draft.number}>貨單號碼<input disabled={receivingLocked} aria-label="貨單號碼" value={draft.number} maxLength={160} onChange={e=>update('number',e.target.value)}/></label>
+     </div>
+     <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',gridColumn:'1/-1',padding:'6px 10px',borderRadius:10,background:draft.reserveMonth?'#fff0dc':undefined}}>
+      <label style={{display:'flex',alignItems:'center',gap:6,flexDirection:'row'}}><input type="checkbox" style={{width:18,height:18}} disabled={natureLocked} checked={!!draft.reserveMonth} onChange={e=>{
+       const month=e.target.checked?nextReceiptMonth(draft.date||taipeiDay()):'';
+       setDraft(d=>d?{...d,reserveMonth:month}:d);
+      }}/>{draft.reserveMonth?reserveLabel(draft.reserveMonth):'預備貨'}</label>
+      {draft.reserveMonth&&<><WorkMonthPicker label="歸屬月份" value={draft.reserveMonth} disabled={natureLocked} onChange={month=>setDraft(d=>d?{...d,reserveMonth:month}:d)}/><small>列入該月進貨明細與對帳單</small></>}
      </div>
     </fieldset>
     <div className="receipt-entry-sheet-heading">

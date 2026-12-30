@@ -36,6 +36,9 @@ function Photo({photo}:{photo:GalleryPhoto}){
  </span>;
 }
 
+function ReserveTag({photo}:{photo:GalleryPhoto}){
+ return photo.reserve_month?<strong className="rp-tag">{Number(photo.reserve_month.slice(5))} 月預備貨</strong>:null;
+}
 function Viewer({rows,start,close}:{rows:GalleryPhoto[];start:number;close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [index,select]=useState(start);
@@ -55,7 +58,7 @@ function Viewer({rows,start,close}:{rows:GalleryPhoto[];start:number;close:()=>v
   onKeyDown={e=>{if(e.key==='ArrowLeft')move(index-1);if(e.key==='ArrowRight')move(index+1);}}>
   <button type="button" className="rg-close" onClick={close} aria-label="關閉"><X/></button>
   <strong>{index+1} / {rows.length}</strong>
-  <div>{dateLabel(taipeiDay(Date.parse(photo.uploaded)))} {clock.format(new Date(photo.uploaded))}<br/>{photo.uploader} 上傳 {photo.retake?'・待重拍':photo.path.includes('/retake-')?'・已重拍':''}</div>
+  <div>{dateLabel(taipeiDay(Date.parse(photo.uploaded)))} {clock.format(new Date(photo.uploaded))}<br/><ReserveTag photo={photo}/> {photo.uploader} 上傳 {photo.retake?'・待重拍':photo.path.includes('/retake-')?'・已重拍':''}</div>
   <div className="rg-stage" key={photo.id}
    onTouchStart={e=>{
     const [a,b]=Array.from(e.touches);
@@ -103,9 +106,8 @@ function Album({storeId,filter,custom}:{storeId:string;filter:string;custom:stri
   {error?<p role="alert">{error}</p>:!photos?<p role="status">正在讀取貨單…</p>:!photos.length?<p role="status">這段期間沒有上傳照片。</p>:
    byUploadDay(photos).map(([day,rows])=><section key={day} className="rg-day">
     <header><strong>{dateLabel(day)}</strong><span>共 {rows.length} 張</span></header>
-    <div>{rows.map((photo,start)=><button key={photo.id} type="button" onClick={()=>setSelected({rows,start})}>
-     <Photo photo={photo}/>{photo.retake?<b>待重拍</b>:photo.path.includes('/retake-')&&<b style={{background:'#a94708',color:'white'}}>已重拍</b>}
-     <span>{clock.format(new Date(photo.uploaded))} {photo.uploader}</span>
+    <div className="rp-history">{rows.map((photo,start)=><button key={photo.id} type="button" onClick={()=>setSelected({rows,start})}>
+     <Photo photo={photo}/><span><strong>{photo.supplier||'貨單'}</strong> <ReserveTag photo={photo}/><small style={{display:'block'}}>{clock.format(new Date(photo.uploaded))} · {photo.uploader}</small></span>{photo.retake?<b>待重拍</b>:<span style={{color:photo.entered?'#256836':'#665f58'}}>{photo.path.includes('/retake-')&&<>已重拍<br/></>}{photo.entered?'已建檔':'待建檔'} ›</span>}
     </button>)}</div>
    </section>)}
   {selected&&<Viewer {...selected} close={()=>setSelected(undefined)}/>}
