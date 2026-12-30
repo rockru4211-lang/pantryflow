@@ -78,7 +78,7 @@ assert.equal(completionExpressions.length, 1, 'Keep one final-completion block')
 
 function finishHarness(options={}) {
  const events=[],notices=[];const preview={revision:'rev',missing:options.missing??[{name:'奶油'}]};
- const scope={countSession:{id:'session-a'},mutationLock:{current:false},finishPreview:preview,
+ const scope={simpleField:false,zeroPrompt:null,countSession:{id:'session-a'},mutationLock:{current:false},finishPreview:preview,
   setBusy:v=>events.push(['busy',v]),setNotice:v=>notices.push(v),setFinishPreview:v=>events.push(['preview',v]),
   persistZone:async()=>{events.push('save');return {error:options.saveError};},
   withCountSaveTimeout:fn=>fn({}),supabase:{rpc:(name,args)=>{events.push([name,args]);return {abortSignal:async()=>{if(options.networkError)throw Error('offline');return {data:preview,error:options.rpcError};}};}},

@@ -1,4 +1,6 @@
 "use client";
+import CountZeroSheet from "./count-zero-sheet";
+import {needsZeroChoice} from "@/lib/count-zero-choice";
 import FieldProductForm from "./field-product-form";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
@@ -50,7 +52,7 @@ type Product = {
 };
 type ZoneProduct = { product_id: string; count_unit: string; sort_order: number; products: Product | Product[] };
 export type Zone = { id: string; name: string; sort_order: number; updated_at?: string; zone_products: ZoneProduct[] };
-type CountSession = { id: string; status: string; started_at: string; completed_at: string | null; snapshot: { zones?: CountItem[]; removed_zones?: CountItem[] }; paper_required: boolean; paper_completed_at: string | null; paper_reviewed_at: string | null };
+type CountSession = { id: string; status: string; started_at: string; completed_at: string | null; snapshot: { zero_choices?:Record<string,unknown>; zones?: CountItem[]; removed_zones?: CountItem[] }; paper_required: boolean; paper_completed_at: string | null; paper_reviewed_at: string | null };
 type Progress = { zone_id: string; status: string; completed_at: string | null; completed_by: string | null };
 type Discrepancy = { id: string; product_id: string; difference: number | null; previous_quantity: number | null; previous_confirmed_at: string | null; estimated_quantity: number | null; reason: string | null; status: string };
 const productOf = (row: ZoneProduct) => Array.isArray(row.products) ? row.products[0] : row.products;
@@ -86,6 +88,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
   const [expiryOpen, setExpiryOpen] = useState(false);
   const [catalogItems,setCatalogItems] = useState<(CatalogItem & {count_opening?: {quantity: number | null; unit: string}})[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
+  const [zeroPrompt,setZeroPrompt]=useState<{sessionId:string;productId:string;name:string;unit:string}|null>(null);
   const [countSession, setCountSession] = useState<CountSession | null>(null);
   const [progress, setProgress] = useState<Progress[]>([]);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -455,7 +458,7 @@ export default function CountWorkspace({ stores, organizationId, session, initia
         const focused=root?.contains(document.activeElement)&&document.activeElement?.matches('input,textarea,select,[contenteditable="true"]');
         const editingForm=root?.querySelector('.product-basic-form,[role="dialog"],input[type="checkbox"]:checked');
         const filledForm=Array.from(root?.querySelectorAll<HTMLFormElement>('form')??[]).some(form=>Array.from(form.querySelectorAll<HTMLInputElement>('input,textarea')).some(input=>Boolean(input.value)));
-        return !busy&&!mutationLock.current&&!pendingSaves.current&&!Object.keys(dirtyDrafts.current).length&&!saveFailure.current&&!editingProductId&&!zonePicker&&!batchAssignOpen&&!addingCountItem&&!stockOpen&&!expiryOpen&&!resetOpen&&!countRefreshRequired&&!focused&&!editingForm&&!filledForm&&!["setup","zone-edit","scope","review","import","history"].includes(page);
+        return !zeroPrompt&&!busy&&!mutationLock.current&&!pendingSaves.current&&!Object.keys(dirtyDrafts.current).length&&!saveFailure.current&&!editingProductId&&!zonePicker&&!batchAssignOpen&&!addingCountItem&&!stockOpen&&!expiryOpen&&!resetOpen&&!countRefreshRequired&&!focused&&!editingForm&&!filledForm&&!["setup","zone-edit","scope","review","import","history"].includes(page);
       },
       refresh:async()=>{
         const version=interactionVersion.current,generation=syncGeneration.current;
@@ -594,6 +597,48 @@ export default function CountWorkspace({ stores, organizationId, session, initia
       else setZoneNotice(message.includes("CHANGED")?"資料已由他人更新，您的輸入已儲存。請重新讀取共同進度。":message.includes("COUNT_TARGET_ALREADY_HAS_PRODUCT")?"這個儲物區已有相同品項，不能重複加入。請選擇其他區域。":message.includes("ZONE_NOT_IN_STORE")||message.includes("COUNT_ZONE_NOT_AVAILABLE")?"這個儲物區已完成或目前無法移動品項，請重新讀取共同進度。":message.includes("COUNT_SESSION_NOT_ACTIVE")?"本次盤點已完成，不能再更改儲物區。請重新讀取共同進度。":message.includes("INVALID_COUNT_ZONE_DESTINATION")?"請選擇與目前不同的儲物區。":message.includes("UNCLASSIFIED_SOURCE_REQUIRED")?"這個品項已不在未分類，請重新讀取共同進度。":message.includes("UNCLASSIFIED_ZONE_RESERVED")?"「未分類」為保留名稱，請使用其他區域名稱。":message.includes("NAME")||message.includes("DUPLICATE")?"請換一個儲物區名稱，不能與現有區域重複。":"尚未完成，數量與備註仍保留，請重試。");
       return false;
     } finally {mutationLock.current=false;setBusy(false);}
+  }
+  function askZero(productId:string,name:string,unit:string){
+    if(!simpleField||historySessionId||!countSession||mutationLock.current||busy||countRefreshRequired||
+      !["DRAFT","IN_PROGRESS"].includes(countSession.status)||
+      !needsZeroChoice(countSession.snapshot,productId,draftValues.current))return false;
+    setZeroPrompt({sessionId:countSession.id,productId,name,unit});
+    return true;
+  }
+  async function decideZero(choice:"keep"|"remove"){
+    if(!countSession||!zeroPrompt||mutationLock.current||zeroPrompt.sessionId!==countSession.id)return;
+    const {productId,name}=zeroPrompt;
+    mutationLock.current=true;
+    setBusy(true);
+    try{
+      const saved=await persistZone();
+      if(saved.error){setNotice("數量尚未儲存，請重試。");return;}
+      if(!needsZeroChoice(countSession.snapshot,productId,draftValues.current))return;
+      const versions=Object.fromEntries(Object.entries(draftVersions.current)
+        .filter(([key])=>key.split(':')[1]===productId).map(([key,value])=>[key.split(':')[0],value]));
+      const {data,error}=await withCountSaveTimeout(signal=>supabase.rpc("decide_count_zero",{
+        p_store_id:storeId,p_session_id:countSession.id,p_product_id:productId,p_choice:choice,p_versions:versions
+      }).abortSignal(signal));
+      if(error||!data)throw error;
+      const answer=data as {choice:string;removed_at?:string};
+      if(answer.choice==="remove"){
+        if(choice==="remove"&&answer.removed_at)setLastRemoved({product_id:productId,removed_at:answer.removed_at});
+        setCountRefreshRequired(true);
+        if(!await loadCountData()){setNotice("已移出，請重新讀取共同進度。");return;}
+        setNotice("「"+name+"」已移出本門市盤點。");
+      }else{
+        setCountSession(current=>current?.id===zeroPrompt.sessionId?{...current,snapshot:{
+          ...current.snapshot,zero_choices:{...current.snapshot.zero_choices,[productId]:answer}
+        }}:current);
+        setNotice(choice==="keep"?"已保留":"本次盤點已有人選擇保留。");
+      }
+    }catch{
+      setCountRefreshRequired(true);
+      await loadCountData();
+      setNotice("無法確認選擇，請核對最新盤點進度。");
+    }finally{
+      mutationLock.current=false;setBusy(false);setZeroPrompt(null);
+    }
   }
   async function removeCountItem(productId:string,name:string){
     if(!countSession||mutationLock.current)return false;
@@ -849,7 +894,16 @@ export default function CountWorkspace({ stores, organizationId, session, initia
   type FinishPreview = {revision:string;missing:{zone_id:string;product_id:string;name:string;zone:string}[]};
   const [finishPreview,setFinishPreview]=useState<FinishPreview|null>(null);
   async function prepareFinish() {
-    if(!countSession||mutationLock.current)return;
+    if(!countSession||mutationLock.current||zeroPrompt)return;
+    if(simpleField){
+      const seen=new Set<string>();
+      for(const slot of countSession.snapshot.zones??[]){
+        if(seen.has(slot.product_id))continue;
+        seen.add(slot.product_id);
+        if(draftValues.current[slot.zone_id+":"+slot.product_id]?.quantity &&
+          askZero(slot.product_id,slot.product_name,slot.unit))return;
+      }
+    }
     setBusy(true);
     try {
       const saved=await persistZone();if(saved.error)return;
@@ -948,6 +1002,8 @@ export default function CountWorkspace({ stores, organizationId, session, initia
 
   if(stockOpen)return <StockWorkspace storeId={storeId} userId={session.user.id} canManage={canImport} canOperate={canOperateStock} onBack={()=>setStockOpen(false)}/>;
   return <section ref={workspaceElement} className={`count-workspace count-flow${simpleField ? " count-field-simple" : ""}`} onPointerDownCapture={()=>{interactionVersion.current++;}} onInputCapture={()=>{interactionVersion.current++;}} onFocusCapture={()=>{interactionVersion.current++;}}>
+    {zeroPrompt&&zeroPrompt.sessionId===countSession?.id&&activeCount&&<CountZeroSheet
+      name={zeroPrompt.name} unit={zeroPrompt.unit} busy={busy} onChoose={choice=>void decideZero(choice)} onDismiss={()=>setZeroPrompt(null)}/>}
     {!historySessionId&&page==="entry"&&custodyReminders.error&&<small role="status">{custodyReminders.error}</small>}
     {!historySessionId&&!(page==="entry"&&selectedZone&&activeCount)&&<><div className="count-sync-top">{syncIndicator}</div>{syncPanel}</>}
 
@@ -1063,9 +1119,10 @@ export default function CountWorkspace({ stores, organizationId, session, initia
         const key=`${selectedZone.id}:${row.product_id}`;
         return <CountEntryCard custodyHint={!historySessionId?<CountCustodyHint rows={custodyReminders.rows} productId={row.product_id}/>:undefined} onRemove={simpleField&&product?()=>removeCountItem(row.product_id,product.name):undefined} compact={simpleField} opening={canViewFullDetails?catalogItems.find(item=>item.product_id===row.product_id)?.count_opening:undefined} showOpening={canViewFullDetails} key={key} name={product?.identity?.count_name||product?.name||"盤點品項"} receiptName={product?.identity?.receipt_name} code={product?.identity?.code||product?.product_code} unit={row.count_unit} supplier={supplier?.name||countSession?.snapshot.zones?.find(item=>item.zone_id===selectedZone.id&&item.product_id===row.product_id)?.supplier} specification={product?.specification} quantity={quantities[key]??""} note={notes[key]??""} unclassified={unclassifiedCountZone(selectedZone.name)} disabled={busy||countRefreshRequired||Boolean(editingProductId)} saveState={draftStatus[key]||"empty"}
           inputRef={element=>{entryInputs.current[row.product_id]=element;}}
+          onQuantityDone={simpleField?()=>askZero(row.product_id,product?.identity?.count_name||product?.name||"盤點品項",row.count_unit):undefined}
           onQuantity={value=>{saveQuantity(selectedZone.id,row,value);try{localStorage.setItem(`count-position:${session.user.id}:${countSession?.id}:${selectedZoneId}`,row.product_id);}catch{}}}
           onNote={value=>saveNote(selectedZone.id,row,value)} onAssign={()=>void openZonePicker({productId:row.product_id,sourceZoneId:selectedZone.id,productName:product?.name||"盤點品項"})}
-          editor={product?(openNote)=><ProductBasicEditor onEditNote={simpleField?openNote:undefined} storeId={storeId} userId={session.user.id} product={{...product,count_unit:row.count_unit}} countContext={countSession?{sessionId:countSession.id,unit:row.count_unit}:undefined} canEditBasic={canImport} onNoStock={async()=>{saveQuantity(selectedZone.id,row,"0");await flushDrafts();return !saveFailure.current;}} onRemove={simpleField?undefined:()=>removeCountItem(row.product_id,product.name)} removeError={fieldOperation.error} onChangeArea={()=>openCountZoneCorrection({productId:row.product_id,sourceZoneId:selectedZone.id,productName:product.name})} onSaved={updateCountProduct} beforeEdit={leaveEntry} onSaveAttempt={prepareProductSave} includePrice={!simpleField} modal disabled={busy||countRefreshRequired||Boolean(editingProductId&&editingProductId!==product.id)} onEditingChange={editing=>setEditingProductId(editing?product.id:"")}/>:undefined}/>;
+          editor={product?(openNote)=><ProductBasicEditor onEditNote={simpleField?openNote:undefined} storeId={storeId} userId={session.user.id} product={{...product,count_unit:row.count_unit}} countContext={countSession?{sessionId:countSession.id,unit:row.count_unit}:undefined} canEditBasic={canImport} onNoStock={async()=>{saveQuantity(selectedZone.id,row,"0");await flushDrafts();if(simpleField&&!saveFailure.current)askZero(row.product_id,product.name,row.count_unit);return !saveFailure.current;}} onRemove={simpleField?undefined:()=>removeCountItem(row.product_id,product.name)} removeError={fieldOperation.error} onChangeArea={()=>openCountZoneCorrection({productId:row.product_id,sourceZoneId:selectedZone.id,productName:product.name})} onSaved={updateCountProduct} beforeEdit={leaveEntry} onSaveAttempt={prepareProductSave} includePrice={!simpleField} modal disabled={busy||countRefreshRequired||Boolean(editingProductId&&editingProductId!==product.id)} onEditingChange={editing=>setEditingProductId(editing?product.id:"")}/>:undefined}/>;
       })}</div>
       {!selectedZone.zone_products.length&&<p className="pilot-empty">此區目前沒有待盤品項。已移出的紀錄仍保留，可復原或完成本次盤點。</p>}
       {!simpleField&&<details className="count-other-actions"><summary>其他操作</summary><button type="button" className="text-button" disabled={busy||Boolean(editingProductId)} onClick={async()=>{if(!await leaveEntry())return;stockReturnScroll.current=workspaceElement.current?.closest(".shell-content")?.scrollTop||0;setStockOpen(true);}}>分區與解凍</button><button type="button" className="text-button" disabled={busy||Boolean(editingProductId)} onClick={() => setExpiryOpen(true)}>加入效期提醒</button></details>}

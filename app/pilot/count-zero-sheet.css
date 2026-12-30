@@ -1,0 +1,19 @@
+dialog.count-zero-sheet {
+  position:fixed; inset:auto 0 0; margin:0 auto; box-sizing:border-box;
+  width:min(100%,520px); max-width:100%; max-height:90dvh;
+  border:0; border-radius:26px 26px 0 0; background:white; color:#292522;
+  padding:12px 20px calc(22px + env(safe-area-inset-bottom));
+  text-align:left; box-shadow:0 -8px 40px #20130912;
+}
+.count-zero-sheet::backdrop {background:rgb(29 23 20 / 30%)}
+.count-zero-sheet::before {content:""; display:block; width:46px; height:5px; border-radius:6px; background:#d5d2d0; margin:0 auto 21px}
+.count-zero-sheet #zero-product {font-size:16px; color:#685b51; overflow-wrap:anywhere}
+.count-zero-sheet #zero-question {font-size:clamp(19px,5.3vw,23px); font-weight:700; margin:9px 0 24px; line-height:1.45}
+.count-zero-actions {display:grid; grid-template-columns:1fr 1fr; gap:12px}
+.count-zero-actions button {border:0; border-radius:14px; min-height:54px; color:white; background:#80543d; font-size:18px; font-weight:650}
+.count-zero-actions button:first-child {color:#a3372e; background:#f8e9e6}
+.count-zero-actions button:disabled {opacity:.6}
+@media(prefers-reduced-motion:no-preference){
+  .count-zero-sheet[open] {animation:count-zero-rise .18s ease-out}
+  @keyframes count-zero-rise {from {transform:translateY(100%)}}
+}

@@ -9,10 +9,11 @@ type Props = {
   saveState: "empty" | "pending" | "saved" | "error" | "invalid";
   compact?: boolean; showOpening?: boolean; opening?: {quantity: number | null; unit: string}; editor?: ReactNode | ((openNote: () => void) => ReactNode); inputRef?: Ref<HTMLInputElement>;
   onRemove?: () => Promise<boolean>;
+  onQuantityDone?:()=>void;
   onQuantity: (value: string) => void; onNote: (value: string) => void; onAssign: () => void;
 };
 
-export default function CountEntryCard({ name, receiptName, code, custodyHint, unit, supplier, specification, quantity, note, unclassified, disabled = false, saveState, compact = false, showOpening = true, opening, editor, inputRef, onQuantity, onNote, onAssign, onRemove }: Props) {
+export default function CountEntryCard({ name, receiptName, code, custodyHint, unit, supplier, specification, quantity, note, unclassified, disabled = false, saveState, compact = false, showOpening = true, opening, editor, inputRef, onQuantityDone, onQuantity, onNote, onAssign, onRemove }: Props) {
   const [noteOpen, setNoteOpen] = useState(false);
   const [revealed,setRevealed]=useState(false);
   const start=useRef<{x:number;y:number}|null>(null);
@@ -32,7 +33,9 @@ export default function CountEntryCard({ name, receiptName, code, custodyHint, u
       <div className="count-item-editor">{typeof editor === "function" ? editor(() => setNoteOpen(true)) : editor}</div>
     </header>
     {custodyHint}
-    <label className="count-item-quantity"><span>盤點數量</span><input ref={inputRef} aria-label={`${name}數量`} aria-invalid={saveState==="invalid"||undefined} className="count-number" type="number" inputMode="decimal" min="0" step="any" placeholder="輸入數量" value={quantity} disabled={disabled} onChange={event => onQuantity(event.target.value)} /><span>{unit}</span></label>
+    <label className="count-item-quantity"><span>盤點數量</span><input ref={inputRef} aria-label={`${name}數量`} aria-invalid={saveState==="invalid"||undefined} className="count-number" type="number" inputMode="decimal" min="0" step="any" placeholder="輸入數量" value={quantity} disabled={disabled} onChange={event => onQuantity(event.target.value)}
+      onKeyDown={event=>{if(onQuantityDone&&event.key==="Enter"){event.preventDefault();event.currentTarget.blur();}}}
+      onBlur={event=>{if(event.currentTarget.valueAsNumber===0)onQuantityDone?.();}} /><span>{unit}</span></label>
     <div className={`count-item-actions${compact ? " compact-actions" : ""}`}>
       {unclassified && <button type="button" className="count-item-action" disabled={disabled} onClick={onAssign}><Plus size={18} />儲物區</button>}
       {!compact && <button type="button" className="count-item-action" disabled={disabled} aria-expanded={noteOpen} aria-label={`${name}備註`} onClick={() => setNoteOpen(value => !value)}>{note ? <FileText size={17} /> : <Plus size={18} />}備註{noteOpen && <ChevronUp size={16} />}</button>}

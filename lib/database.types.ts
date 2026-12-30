@@ -2599,6 +2599,7 @@ export type Database = {
         Returns: undefined
       }
       reopen_pilot_count_session: { Args: { p_session_id: string; p_completed_at: string }; Returns: Json };
+      decide_count_zero: { Args: { p_store_id:string; p_session_id:string; p_product_id:string; p_choice:string; p_versions:Json }; Returns: Json };
       get_count_finish_preview: { Args: { p_session_id: string }; Returns: Json };
       finish_pilot_count: { Args: { p_session_id: string; p_revision: string; p_allow_unobserved?: boolean }; Returns: Json };
       complete_pilot_count_zone: {
